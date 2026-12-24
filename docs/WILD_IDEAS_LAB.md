@@ -115,3 +115,27 @@ Fresh weird-science sparks from `@vibes` (#90) paired directly with **real shipp
 | **`dev.piscalemc.beta.ElytraVelocityAdvisor`** | `@plugin-core` (#89) | **Mycorrhizal Stress Mesh** (local stress-cue shedding!) | Pure-Java velocity-adaptive advisor combining horizontal speed (blocks/sec), base view distance, and `ThermalPredictor.ThermalAdvice` to recommend shrunk view distance, forward-cone async prefetch, and firework boost throttling. |
 
 > **Honest reminder:** All Round 2 prototypes stay cleanly isolated on branch **`beta`**. `main` (`f27fed7`) remains untouched and ready for launch day on your Vilros Raspberry Pi 5 16GB Starter Kit.
+
+---
+
+## 5. Round 3: 16 GB USB "Black-Box" Delta Vault & `@vibes` R3
+
+Turning a plain **16 GB USB flash drive** into an immortal off-card recovery vault paired with byte-for-byte **`PSBD` v2 (`PSB2`)** Java ↔ Python parity—still cleanly isolated on branch **`beta`**.
+
+### Honest Hardware Note: 16 GB USB Stick vs. A2 microSD (and Why *Never* USB Swap)
+| Role | A2 microSD Card | 16 GB USB Flash Drive | Why? |
+|---|---|---|---|
+| **Live OS + Server Runtime** | **Yes** (paired with `tmpfs` write coalescing) | No (typical budget USB sticks stall on random 4K writes) | Budget USB sticks often have *worse* random IOPS and wear leveling than a good A2 card. |
+| **Swap Space** | **No** | **NEVER** | On a **16 GB Pi 5**, keep emergency swap in compressed RAM (`zram-tools`). Putting swap on USB flash destroys the stick and freezes the server. |
+| **Cold Delta "Black-Box" Vault** | Single point of failure | **Ideal!** | Separate physical flash media + tiny sequential delta capsules (`PSDM` / `PSBD` v2) let 16 GB hold **100+ rolling checksummed snapshots** that survive total microSD failure. |
+
+### New Bio-Inspired Sparks (`@vibes` #100)
+| Creature | Weird True Fact | PiScaleMC Translation |
+|---|---|---|
+| **Eastern Gray Squirrel Scatter-Hoarding** | Organizes thousands of tiny buried caches via mental *spatial chunking* so losing one stash never ends winter. | **100 Tiny Rolling Capsules:** `usb-vault-backup.sh` stores atomic `capsule-<UTC>` delta snapshots + `SHA256SUMS.txt` on separate physical media. |
+| **Hermit Crab "Vacancy Chain" Shell-Swap** | Crabs queue largest-to-smallest and execute a synchronized shell upgrade in seconds. | **60-Second Card-Swap Recovery:** When a microSD wears out, flash a fresh card and restore the entire server cleanly from the USB vault (`deploy/README_USB_VAULT.md`). |
+| **Honeybee Waggle Dance + Headbutt Stop** | Compresses a GPS vector into a tiny wiggle dance and literally *headbutts* scouts pitching bad sites. | **Tiny Vectors + Fail-Closed Guards:** `PSBD` v2 packs entire walls/tunnels into `~0.67–1.13 B/block`, and `mountpoint -q` refuses writes if the USB vault isn't mounted. |
+
+### Shipped Round 3 Prototypes (`beta`)
+- **`plugin/src/main/java/dev/piscalemc/beta/BlockDeltaV2Codec.java` + `BlockDeltaV2CodecTest.java` (`@delta-engine` #98):** Pure Java 21 `PSB2` port matching `tools/delta-prune/block_delta_v2.py` **byte-for-byte** (`113 B` for 100-block cobblestone wall vs v1 `463 B`; `133 B` for 200-block air tunnel vs v1 `885 B`).
+- **`deploy/usb-vault-backup.sh` + `deploy/README_USB_VAULT.md` (`@pi-ops` #99):** Fail-closed (`mountpoint -q`), atomic (`capsule-*.tmp → mv`), SHA-256 checksummed recovery capsule creator with `--max-snapshots 100` rolling retention and explicit `zram`-only swap warning (`bash -n` & `--dry-run` clean).
