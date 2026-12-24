@@ -1,0 +1,44 @@
+[Unit]
+Description=PiScaleMC Minecraft Server (Paper/Folia + Geyser + Floodgate)
+Documentation=https://github.com/piscalemc/piscalemc
+After=network-online.target local-fs.target piscalemc-governor.service
+Wants=network-online.target piscalemc-governor.service
+
+[Service]
+Type=simple
+User=piscalemc
+Group=piscalemc
+WorkingDirectory=/opt/piscalemc
+
+# Populate RAM-backed tmpfs staging directory from persistent microSD store (no-op if disabled)
+ExecStartPre=/opt/piscalemc/sync-stage.sh restore
+
+# Launch JVM with hardware-aware ARM64 16GB tuning (auto -> g1gc default per ARCHITECTURE.md; pass --gc zgc to opt into GenZGC)
+ExecStart=/opt/piscalemc/start.sh --profile vanilla-faithful --gc auto --jar /opt/piscalemc/server.jar
+
+# Graceful stop via optional RCON helper, falling back to SIGTERM (handled cleanly by Paper/Folia)
+ExecStop=/bin/sh -c 'if [ -x /opt/piscalemc/rcon-stop.sh ]; then /opt/piscalemc/rcon-stop.sh; else kill -TERM $MAINPID 2>/dev/null || true; fi'
+
+# Always flush RAM-backed stage back to persistent microSD store on stop/crash/shutdown
+ExecStopPost=/opt/piscalemc/sync-stage.sh flush
+
+KillSignal=SIGTERM
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=10
+
+# Resource & scheduling tuning
+LimitNOFILE=65536
+Nice=-5
+OOMScoreAdjust=-500
+
+# Baseline hardening compatible with JVM + tmpfs writes
+NoNewPrivileges=true
+PrivateTmp=false
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=piscalemc
+
+[Install]
+WantedBy=multi-user.target

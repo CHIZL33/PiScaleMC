@@ -1,0 +1,17 @@
+{
+  "name": "piscalemc-load-bots",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-bloat Mineflayer load-test bot runner for PiScaleMC (1-60 bots)",
+  "main": "load_bots.js",
+  "scripts": {
+    "start": "node load_bots.js",
+    "check": "node --check load_bots.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "mineflayer": "^4.23.0"
+  }
+}

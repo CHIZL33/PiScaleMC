@@ -1,0 +1,73 @@
+# PiScaleMC spigot.yml (extreme)
+# Tight activation/tracking ranges, aggressive merging, nerfed spawner mobs for 50+ players.
+settings:
+  debug: false
+  save-user-cache-on-stop-only: true
+  moved-wrongly-threshold: 0.0625
+  moved-too-quickly-multiplier: 10.0
+  timeout-time: 60
+  restart-on-crash: false
+  restart-script: ./start.sh
+  netty-threads: 4
+  bungeecord: false
+  user-cache-size: 1000
+  player-shuffle: 0
+
+world-settings:
+  default:
+    verbose: false
+    merge-radius:
+      item: 5.0
+      exp: 6.0
+    item-despawn-rate: 3600
+    arrow-despawn-rate: 300
+    trident-despawn-rate: 600
+    nerf-spawner-mobs: true
+    enable-zombie-pigmen-portal-spawns: false
+    wither-spawn-sound-radius: 0
+    end-portal-sound-radius: 0
+    hanging-tick-frequency: 200
+    zombie-aggressive-towards-villager: true
+    mob-spawn-range: 4
+    entity-tracking-range:
+      players: 40
+      animals: 32
+      monsters: 36
+      misc: 24
+      display: 48
+      other: 48
+    entity-activation-range:
+      animals: 16
+      monsters: 24
+      raiders: 40
+      misc: 12
+      water: 12
+      villagers: 16
+      flying-monsters: 24
+      wake-up-inactive:
+        animals-max-per-tick: 2
+        animals-every: 1800
+        animals-for: 60
+        monsters-max-per-tick: 4
+        monsters-every: 600
+        monsters-for: 60
+        villagers-max-per-tick: 2
+        villagers-every: 1200
+        villagers-for: 60
+        flying-monsters-max-per-tick: 4
+        flying-monsters-every: 400
+        flying-monsters-for: 60
+      tick-inactive-villagers: false
+      ignore-spectators: true
+    ticks-per:
+      hopper-transfer: 8
+      hopper-check: 4
+    hopper-amount: 1
+    hopper-can-load-chunks: false
+    max-tnt-per-tick: 50
+    max-tick-time:
+      tile: 25
+      entity: 25
+    view-distance: default
+    simulation-distance: default
+config-version: 12

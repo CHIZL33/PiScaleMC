@@ -1,0 +1,73 @@
+# PiScaleMC config/paper-world-defaults.yml (extreme)
+# Aggressive CPU + microSD write savings for 50+ concurrent players on Pi 5 16GB.
+_version: 31
+
+chunks:
+  auto-save-interval: default
+  delay-chunk-unloads-by: 20s
+  entity-per-chunk-save-limit:
+    arrow: 8
+    ender_pearl: 8
+    experience_orb: 16
+    fireball: 4
+    small_fireball: 4
+    snowball: 8
+  fixed-chunk-inhabited-time: -1
+  flush-regions-on-save: false
+  max-auto-save-chunks-per-tick: 8
+  prevent-moving-into-unloaded-chunks: true
+
+collisions:
+  max-entity-collisions: 2
+
+entities:
+  behavior:
+    spawner-nerfed-mobs-should-jump: false
+  spawning:
+    alt-item-despawn-rate:
+      enabled: true
+      items:
+        cobblestone: 300
+        netherrack: 300
+        sand: 300
+        dirt: 300
+        gravel: 300
+        rotten_flesh: 300
+    despawn-ranges:
+      monster:
+        hard: 96
+        soft: 28
+      animal:
+        hard: 96
+        soft: 28
+    non-player-arrow-despawn-rate: 40
+    per-player-mob-spawns: true
+
+environment:
+  optimize-explosions: true
+  treasure-maps:
+    enabled: true
+    find-already-discovered:
+      loot-tables: true
+      villager-trade: true
+
+hopper:
+  cooldown-when-full: true
+  disable-move-event: true
+  ignore-occluding-blocks: true
+
+misc:
+  redstone-implementation: ALTERNATE_CURRENT
+  update-pathfinding-on-block-update: false
+  max-leash-distance: 8.0
+
+tick-rates:
+  behavior:
+    villager:
+      validatenearbypoi: 60
+  container-update: 2
+  grass-spread: 4
+  mob-spawner: 2
+  sensor:
+    villager:
+      secondarypoisensor: 80

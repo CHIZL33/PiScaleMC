@@ -1,0 +1,44 @@
+# PiScaleMC config/paper-global.yml (vanilla-faithful)
+# Exploits 16GB RAM + 4x A76 cores for smooth async chunk I/O and safe microSD writes.
+_version: 29
+
+chunk-loading-advanced:
+  auto-config-send-distance: true
+  player-max-concurrent-chunk-generates: 0
+  player-max-concurrent-chunk-loads: 0
+
+chunk-loading-basic:
+  player-max-chunk-generate-rate: -1.0
+  player-max-chunk-load-rate: 60.0
+  player-max-chunk-send-rate: 50.0
+
+chunk-system:
+  gen-parallelism: default
+  io-threads: 2
+  worker-threads: 2
+
+collisions:
+  enable-player-collisions: true
+  send-full-pos-for-hard-colliding-entities: true
+
+misc:
+  compression-level: 4
+  fix-entity-position-desync: true
+  max-joins-per-tick: 3
+  region-file-cache-size: 512
+
+packet-limiter:
+  all-packets:
+    action: KICK
+    interval: 7.0
+    max-packet-rate: 500.0
+  kick-message: <red><lang:disconnect.exceeded_packet_rate>
+
+player-auto-save:
+  max-per-tick: 10
+  rate: 6000
+
+unsupported-settings:
+  allow-headless-pistons: false
+  allow-permanent-block-break-exploits: false
+  allow-piston-duplication: false

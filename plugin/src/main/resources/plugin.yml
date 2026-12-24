@@ -1,0 +1,25 @@
+name: PiScaleMC
+version: '${version}'
+main: dev.piscalemc.PiScalePlugin
+api-version: '1.21'
+folia-supported: true
+author: PiScaleMC Contributors
+description: RAM-first Paper + Folia optimization governor and Pi 5 telemetry for 25-50+ Java + Bedrock players.
+
+softdepend:
+  - Geyser-Spigot
+  - floodgate
+  - Chunky
+  - spark
+
+commands:
+  piscalemc:
+    description: Manage PiScaleMC profiles, telemetry, idle maintenance, and delta flushing.
+    usage: /piscalemc <status|profile <vanilla-faithful|extreme>|telemetry|gc|reload|flush>
+    aliases: [psmc, piscale]
+    permission: piscalemc.admin
+
+permissions:
+  piscalemc.admin:
+    description: Full administrative access to PiScaleMC commands.
+    default: op

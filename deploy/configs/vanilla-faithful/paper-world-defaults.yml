@@ -1,0 +1,72 @@
+# PiScaleMC config/paper-world-defaults.yml (vanilla-faithful)
+# Preserves vanilla redstone, hopper mechanics, and villager trading farms.
+_version: 31
+
+chunks:
+  auto-save-interval: default
+  delay-chunk-unloads-by: 15s
+  entity-per-chunk-save-limit:
+    arrow: 16
+    ender_pearl: 16
+    experience_orb: 32
+    fireball: 8
+    small_fireball: 8
+    snowball: 16
+  fixed-chunk-inhabited-time: -1
+  flush-regions-on-save: false
+  max-auto-save-chunks-per-tick: 12
+  prevent-moving-into-unloaded-chunks: true
+
+collisions:
+  max-entity-collisions: 4
+
+entities:
+  behavior:
+    spawner-nerfed-mobs-should-jump: false
+  spawning:
+    alt-item-despawn-rate:
+      enabled: true
+      items:
+        cobblestone: 600
+        netherrack: 600
+        sand: 600
+        dirt: 600
+        gravel: 600
+    despawn-ranges:
+      monster:
+        hard: 128
+        soft: 32
+      animal:
+        hard: 128
+        soft: 32
+    non-player-arrow-despawn-rate: 60
+    per-player-mob-spawns: true
+
+environment:
+  optimize-explosions: true
+  treasure-maps:
+    enabled: true
+    find-already-discovered:
+      loot-tables: true
+      villager-trade: true
+
+hopper:
+  cooldown-when-full: true
+  disable-move-event: true
+  ignore-occluding-blocks: false
+
+misc:
+  redstone-implementation: ALTERNATE_CURRENT
+  update-pathfinding-on-block-update: true
+  max-leash-distance: 10.0
+
+tick-rates:
+  behavior:
+    villager:
+      validatenearbypoi: -1
+  container-update: 1
+  grass-spread: 2
+  mob-spawner: 1
+  sensor:
+    villager:
+      secondarypoisensor: 40

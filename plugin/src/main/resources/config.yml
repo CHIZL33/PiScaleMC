@@ -1,0 +1,108 @@
+# ==============================================================================
+# PiScaleMC Configuration
+# Target: Vilros Raspberry Pi 5 16GB Starter Kit (4x Cortex-A76, 16GB RAM, microSD)
+# Compatible with Paper 1.21.x and Folia 1.21.x (folia-supported: true)
+# ==============================================================================
+
+# Active runtime profile: "vanilla-faithful" or "extreme"
+# Switch at runtime with: /piscalemc profile <vanilla-faithful|extreme>
+active-profile: vanilla-faithful
+
+# Profiles define scaling aggression vs. vanilla mechanics fidelity.
+profiles:
+  # Default profile: safe for redstone, iron/mob farms, villagers, and SMP survival.
+  vanilla-faithful:
+    description: "Balanced 25-35 player profile preserving redstone, farms, and villager mechanics."
+    governor:
+      enabled: true
+      sample-interval-seconds: 5
+      target-tps: 20.0
+      light-throttle-tps: 18.5
+      heavy-throttle-tps: 16.5
+      critical-tps: 14.0
+      recover-tps: 19.2
+      light-throttle-mspt: 42.0
+      heavy-throttle-mspt: 50.0
+      critical-mspt: 60.0
+      recover-mspt: 36.0
+      # Consecutive samples required before changing state (prevents flapping)
+      hysteresis-degrade-samples: 3
+      hysteresis-recover-samples: 6
+      min-view-distance: 5
+      max-view-distance: 8
+      min-simulation-distance: 4
+      max-simulation-distance: 6
+    entities:
+      cap-per-chunk: 32
+      item-merge-radius-hint: 3.5
+      item-merge-on-spawn: false
+      distant-ai-range-blocks: 48
+      protect-named-entities: true
+      protect-tamed-entities: true
+      protect-boss-entities: true
+      protect-trading-villagers: true
+      optimize-hopper-hint: false
+    maintenance:
+      idle-delay-seconds: 180
+      flush-interval-seconds: 120
+      aggressive-gc-on-idle: false
+
+  # Aggressive profile: tuned for 40-50+ simultaneous players on 4x A76 + microSD.
+  extreme:
+    description: "Aggressive 40-50+ player scaling profile trading distant fidelity for smooth ticks."
+    governor:
+      enabled: true
+      sample-interval-seconds: 3
+      target-tps: 20.0
+      light-throttle-tps: 19.0
+      heavy-throttle-tps: 17.5
+      critical-tps: 15.0
+      recover-tps: 19.5
+      light-throttle-mspt: 36.0
+      heavy-throttle-mspt: 44.0
+      critical-mspt: 52.0
+      recover-mspt: 32.0
+      hysteresis-degrade-samples: 2
+      hysteresis-recover-samples: 8
+      min-view-distance: 4
+      max-view-distance: 6
+      min-simulation-distance: 2
+      max-simulation-distance: 4
+    entities:
+      cap-per-chunk: 16
+      item-merge-radius-hint: 6.0
+      item-merge-on-spawn: true
+      distant-ai-range-blocks: 32
+      protect-named-entities: true
+      protect-tamed-entities: true
+      protect-boss-entities: true
+      protect-trading-villagers: true
+      optimize-hopper-hint: true
+    maintenance:
+      idle-delay-seconds: 90
+      flush-interval-seconds: 240
+      aggressive-gc-on-idle: true
+
+# Pi 5 / Linux system telemetry (graceful JVM fallback on Windows / non-Pi hosts).
+telemetry:
+  enabled: true
+  sample-interval-seconds: 15
+  output-file: "telemetry.json"
+  disk-device-filter: "mmcblk0"
+  check-vcgencmd: true
+  # Optional embedded HTTP /metrics endpoint (disabled by default; bound to loopback).
+  http-metrics:
+    enabled: false
+    host: "127.0.0.1"
+    port: 9108
+
+# Optional dirty-chunk delta module integration (dev.piscalemc.delta.DeltaTrackerBootstrap).
+delta:
+  enabled: true
+  manifest-dir: "delta-manifests"
+
+# Optional idle maintenance integrations.
+idle-maintenance:
+  # When true and Chunky is installed, dispatches `chunky pause` on player join
+  # and `chunky continue` once the server is idle past idle-delay-seconds.
+  chunky-auto-pause: false

@@ -1,0 +1,41 @@
+# PiScaleMC Geyser-Spigot config (extreme)
+# Trims Bedrock translation CPU/memory overhead for 50+ combined Java+Bedrock players.
+bedrock:
+  address: 0.0.0.0
+  port: 19132
+  clone-remote-port: false
+  motd1: "PiScaleMC"
+  motd2: "Pi 5 16GB Crossplay (Extreme 50+)"
+  server-name: "PiScaleMC"
+  compression-level: 2
+  enable-proxy-protocol: false
+
+remote:
+  address: auto
+  port: 25565
+  auth-type: floodgate
+  use-proxy-protocol: false
+  forward-hostname: false
+
+floodgate-key-file: key.pem
+
+saved-user-logins:
+  - ThisExampleUsernameShouldBeLongEnoughToNeverBeAnXboxUsername
+pending-authentication-timeout: 120
+command-suggestions: true
+passthrough-motd: true
+passthrough-player-counts: true
+legacy-ping-passthrough: false
+ping-passthrough-interval: 5
+max-players: 60
+
+# Lower skull/image overhead frees RAM & CPU on Cortex-A76
+mtu: 1400
+cache-images: 0
+allow-custom-skulls: true
+max-visible-custom-skulls: 24
+custom-skull-render-distance: 20
+scoreboard-packet-threshold: 40
+enable-metrics: false
+debug-mode: false
+config-version: 4

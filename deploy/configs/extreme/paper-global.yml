@@ -1,0 +1,44 @@
+# PiScaleMC config/paper-global.yml (extreme)
+# Maximizes region cache in 16GB RAM and throttles burst chunk I/O for 50+ players.
+_version: 29
+
+chunk-loading-advanced:
+  auto-config-send-distance: true
+  player-max-concurrent-chunk-generates: 1
+  player-max-concurrent-chunk-loads: 2
+
+chunk-loading-basic:
+  player-max-chunk-generate-rate: 5.0
+  player-max-chunk-load-rate: 40.0
+  player-max-chunk-send-rate: 35.0
+
+chunk-system:
+  gen-parallelism: default
+  io-threads: 2
+  worker-threads: 3
+
+collisions:
+  enable-player-collisions: false
+  send-full-pos-for-hard-colliding-entities: false
+
+misc:
+  compression-level: 2
+  fix-entity-position-desync: true
+  max-joins-per-tick: 2
+  region-file-cache-size: 768
+
+packet-limiter:
+  all-packets:
+    action: KICK
+    interval: 7.0
+    max-packet-rate: 450.0
+  kick-message: <red><lang:disconnect.exceeded_packet_rate>
+
+player-auto-save:
+  max-per-tick: 6
+  rate: 9000
+
+unsupported-settings:
+  allow-headless-pistons: false
+  allow-permanent-block-break-exploits: false
+  allow-piston-duplication: false

@@ -1,0 +1,46 @@
+# Local toolchains & live test servers (never commit)
+.tools/
+.test-server/
+.test-server-*/
+local-server/
+
+# Gradle / Java build outputs
+plugin/build/
+plugin/.gradle/
+build/
+.gradle/
+*.jar
+*.class
+
+# Python bytecode & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node / Mineflayer bot deps
+node_modules/
+benchmark/bots/node_modules/
+
+# Runtime telemetry, delta manifests, benchmark outputs & logs
+telemetry.json
+*.psdm
+*.log
+benchmark/results/
+benchmark/results-*/
+benchmark/report*.md
+
+# Secrets & Floodgate keys
+.env
+.env.*
+*.pem
+key.pem
+rcon.password
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
