@@ -93,29 +93,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-notify_discord() {
-  local status="$1"
-  local detail="$2"
-  local webhook="${DISCORD_WEBHOOK_URL:-}"
-  [[ -n "$webhook" ]] || return 0
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    printf '[dry-run] Would POST Discord webhook (%s): %s\n' "$status" "$detail"
-    return 0
-  fi
-  if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-    local payload
-    payload="$(python3 -c 'import json,sys; print(json.dumps({"content": sys.argv[1]}))' "[PiScaleMC USB Vault] ${status}: ${detail}")"
-    curl -fsSL -X POST -H 'Content-Type: application/json' -d "$payload" "$webhook" >/dev/null 2>&1 || warn "Discord webhook notification failed."
-  fi
-}
-
-on_error() {
-  local code=$?
-  notify_discord "FAILED (exit ${code})" "Backup error on $(hostname) for world '${WORLD_NAME}'."
-  exit "$code"
-}
-trap on_error ERR
-
 if ! [[ "$MAX_SNAPSHOTS" =~ ^[0-9]+$ ]] || [[ "$MAX_SNAPSHOTS" -lt 1 ]]; then
   err "--max-snapshots must be a positive integer (got '${MAX_SNAPSHOTS}')"
 fi
@@ -230,5 +207,4 @@ else
   fi
 fi
 
-notify_discord "OK" "Saved ${CAPSULE_DIR##*/} (${COPIED} state files) on $(hostname)."
 log "USB Black-Box backup complete! (Remember: keep swap in zram, never on USB.)"
