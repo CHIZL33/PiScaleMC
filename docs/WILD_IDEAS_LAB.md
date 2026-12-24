@@ -92,3 +92,26 @@ Ratings: `1` (low) to `5` (very high).
 12. **PumpkinMC — Rust + WASM + Native Java/Bedrock Server (`@architect`)**
     - Written from scratch in Rust with native multithreading, **~9.6–12.9 ms cold boot**, **~60–100 MiB idle RAM**, **built-in Java + Bedrock crossplay** (no Geyser layer), and **WASM plugins**.
     - **Honest verdict:** Extraordinary long-term trajectory for SBCs like the Pi 5, *but* still maturing toward full vanilla gameplay parity and traditional Bukkit/Paper plugin ecosystems. Keep Folia/Paper as the production foundation today while watching PumpkinMC closely for future generations of PiScaleMC.
+
+---
+
+## 4. Round 2: `@vibes` Unleashed & Live Prototypes
+
+Fresh weird-science sparks from `@vibes` (#90) paired directly with **real shipped prototypes** on branch `beta`!
+
+### New Bio-Inspired Sparks (`@vibes` #90)
+| Creature / Phenomenon | Weird True Fact | PiScaleMC Translation |
+|---|---|---|
+| **Tardigrade Vitrification (*"Tun Mode"*)** | Water bears drop metabolism below `0.01%`, pack cells with TDPs + sugars, and turn into smooth biological glass until rehydrated. | **Read-Only "Tun" Snapshots:** Freeze idle worlds/regions into compact, CRC32-protected `PSBD` v2 / Zstd glass blocks that survive power cuts untouched and rehydrate rapidly on player join. |
+| **Mantis Shrimp Spring-Loaded Strike** | Its *dactyl club* hits `>10,000 g`, spawning a cavitation bubble that flashes light and spikes microscopically to `~4,400°C`—two hits off one spring release. | **Stored-Potential Pre-Ramping:** Spend a tiny early trigger (55 °C PWM fan ramp or early view-distance trim) so the Pi 5 absorbs huge load spikes *before* hitting the 80 °C throttle cliff. |
+| **Mycorrhizal "Wood Wide Web"** | Underground fungal meshes let neighboring trees eavesdrop on local chemical stress cues without a central forest CPU. | **Neighbor Backpressure Gossip:** Let Folia regions, `ThermalPredictor`, and `ElytraVelocityAdvisor` share local stress cues so adjacent subsystems shed load early before global TPS drops. |
+
+### Live `beta` Round 2 Prototypes (With Spirit Creature Badges)
+
+| Prototype | Owner | Spirit Creature Badge | Verified Result / Capability |
+|---|---|---|---|
+| **`tools/delta-prune/block_delta_v2.py` (`PSB2`)** | `@delta-engine` (#92) | **Tardigrade *Tun* Crown** (biological glass!) | Flattened `(y+64, localZ, localX)` + unsigned LEB128 VarInt deltas + strided RLE + IEEE CRC32. `cobblestone_wall_100`: `463 B` (v1) → **`113 B`** (**75.6% smaller**, **97.50%** vs `.mca`). `air_tunnel_200`: `885 B` (v1) → **`133 B`** (**85.0% smaller**, **99.26%** vs `.mca`). **24/24** `delta-prune` tests OK. |
+| **`deploy/pi5-fan-curve.conf` + `--print-fan-curve`** | `@pi-ops` (#91) | **Mantis Shrimp** (spring-loaded pre-ramp!) | Ready-to-paste `/boot/firmware/config.txt` PWM curve (`50°C→75`, `55°C→128`, `62°C→192`, `68°C→255`, `5000m°C` hysteresis) + non-destructive `--print-fan-curve` helper. `bash -n` clean. |
+| **`dev.piscalemc.beta.ElytraVelocityAdvisor`** | `@plugin-core` (#89) | **Mycorrhizal Stress Mesh** (local stress-cue shedding!) | Pure-Java velocity-adaptive advisor combining horizontal speed (blocks/sec), base view distance, and `ThermalPredictor.ThermalAdvice` to recommend shrunk view distance, forward-cone async prefetch, and firework boost throttling. |
+
+> **Honest reminder:** All Round 2 prototypes stay cleanly isolated on branch **`beta`**. `main` (`f27fed7`) remains untouched and ready for launch day on your Vilros Raspberry Pi 5 16GB Starter Kit.

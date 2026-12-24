@@ -42,6 +42,7 @@ Options:
   --with-addons                 Download trusted community addons (LuckPerms)
   --enable-firewall             Configure ufw firewall (limits SSH; opens MC ports unless --use-playit)
   --use-playit                  Pair with --enable-firewall to skip opening inbound MC ports (playit.gg)
+  --print-fan-curve             Print recommended Pi 5 /boot/firmware/config.txt PWM fan curve and exit
   --dry-run                     Print actions without making changes
   -h, --help                    Show this help message
 EOF
@@ -139,6 +140,30 @@ while [[ $# -gt 0 ]]; do
     --use-playit)
       USE_PLAYIT=1
       shift
+      ;;
+    --print-fan-curve)
+      if [[ -f "${SCRIPT_DIR}/pi5-fan-curve.conf" ]]; then
+        cat "${SCRIPT_DIR}/pi5-fan-curve.conf"
+      else
+        cat <<'FANEOF'
+[all]
+dtparam=cooling_fan=on
+dtparam=fan_temp0=50000
+dtparam=fan_temp0_hyst=5000
+dtparam=fan_temp0_speed=75
+dtparam=fan_temp1=55000
+dtparam=fan_temp1_hyst=5000
+dtparam=fan_temp1_speed=128
+dtparam=fan_temp2=62000
+dtparam=fan_temp2_hyst=5000
+dtparam=fan_temp2_speed=192
+dtparam=fan_temp3=68000
+dtparam=fan_temp3_hyst=5000
+dtparam=fan_temp3_speed=255
+FANEOF
+      fi
+      printf '\n# Non-destructive helper: paste the [all] block above into /boot/firmware/config.txt and reboot.\n'
+      exit 0
       ;;
     --dry-run)
       DRY_RUN=1
