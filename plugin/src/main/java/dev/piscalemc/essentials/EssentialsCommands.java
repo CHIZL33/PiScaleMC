@@ -15,6 +15,8 @@ import org.bukkit.entity.Player;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Lightweight, Folia-safe player commands for {@code play.chez.games}:
@@ -26,8 +28,13 @@ public final class EssentialsCommands implements CommandExecutor {
     private final HomeStore homeStore;
     private final TpaManager tpaManager;
     private final PlatformScheduler scheduler;
+    private final ConcurrentHashMap<UUID, Long> lastHomeUseMs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, Long> lastTpaUseMs = new ConcurrentHashMap<>();
     private volatile String serverName;
     private volatile List<String> rules;
+
+    private static final long HOME_COOLDOWN_MS = 3_000L;
+    private static final long TPA_COOLDOWN_MS = 3_000L;
 
     public EssentialsCommands(
             HomeStore homeStore,
@@ -112,8 +119,16 @@ public final class EssentialsCommands implements CommandExecutor {
     }
 
     private void handleHome(Player player, String[] args) {
+        if (!player.hasPermission("piscalemc.admin") && isOnCooldown(lastHomeUseMs, player.getUniqueId(), HOME_COOLDOWN_MS)) {
+            player.sendMessage(Component.text("Please wait a moment before using /home again.", NamedTextColor.YELLOW));
+            return;
+        }
         String name = args.length > 0 ? args[0] : HomeStore.DEFAULT_HOME;
         String clean = HomeStore.normalizeName(name);
+        if (clean.isEmpty()) {
+            player.sendMessage(Component.text("Invalid home name.", NamedTextColor.RED));
+            return;
+        }
         SavedLocation saved = homeStore.getHome(player.getUniqueId(), clean);
         if (saved == null) {
             player.sendMessage(Component.text("Home '" + clean + "' not found. Use /homes to list yours.", NamedTextColor.YELLOW));
@@ -124,6 +139,7 @@ public final class EssentialsCommands implements CommandExecutor {
             player.sendMessage(Component.text("World '" + saved.world() + "' is not loaded.", NamedTextColor.RED));
             return;
         }
+        lastHomeUseMs.put(player.getUniqueId(), System.currentTimeMillis());
         Location dest = new Location(world, saved.x(), saved.y(), saved.z(), saved.yaw(), saved.pitch());
         player.teleportAsync(dest).whenComplete((ok, err) -> {
             if (Boolean.TRUE.equals(ok) && err == null) {
@@ -163,6 +179,14 @@ public final class EssentialsCommands implements CommandExecutor {
             player.sendMessage(Component.text("Usage: /tpa <player>", NamedTextColor.YELLOW));
             return;
         }
+        if (args[0].length() > 32) {
+            player.sendMessage(Component.text("Invalid player name.", NamedTextColor.RED));
+            return;
+        }
+        if (!player.hasPermission("piscalemc.admin") && isOnCooldown(lastTpaUseMs, player.getUniqueId(), TPA_COOLDOWN_MS)) {
+            player.sendMessage(Component.text("Please wait a moment before sending another /tpa.", NamedTextColor.YELLOW));
+            return;
+        }
         Player target = Bukkit.getPlayerExact(args[0]);
         if (target == null || !target.isOnline()) {
             player.sendMessage(Component.text("Player '" + args[0] + "' is not online.", NamedTextColor.RED));
@@ -171,6 +195,7 @@ public final class EssentialsCommands implements CommandExecutor {
         TpaManager.RequestResult result = tpaManager.request(player.getUniqueId(), player.getName(), target.getUniqueId());
         switch (result) {
             case SENT -> {
+                lastTpaUseMs.put(player.getUniqueId(), System.currentTimeMillis());
                 player.sendMessage(Component.text("Teleport request sent to " + target.getName() + ".", NamedTextColor.GREEN));
                 target.sendMessage(Component.text(player.getName(), NamedTextColor.AQUA)
                         .append(Component.text(" wants to teleport to you. ", NamedTextColor.GRAY))
@@ -236,5 +261,10 @@ public final class EssentialsCommands implements CommandExecutor {
                 : (ping < 160 ? NamedTextColor.YELLOW : NamedTextColor.RED);
         player.sendMessage(Component.text("Ping: ", NamedTextColor.GRAY)
                 .append(Component.text(ping + "ms", color)));
+    }
+
+    private static boolean isOnCooldown(ConcurrentHashMap<UUID, Long> map, UUID id, long cooldownMs) {
+        Long last = map.get(id);
+        return last != null && (System.currentTimeMillis() - last) < cooldownMs;
     }
 }

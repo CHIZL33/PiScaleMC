@@ -268,16 +268,36 @@ public final class PiTelemetryCollector {
         );
     }
 
+    /**
+     * Restricts the optional embedded HTTP {@code /metrics} server to loopback
+     * addresses only so system telemetry is never accidentally exposed publicly.
+     */
+    public static String enforceLoopbackHost(String requestedHost) {
+        if (requestedHost == null || requestedHost.isBlank()) {
+            return "127.0.0.1";
+        }
+        String h = requestedHost.trim().toLowerCase(Locale.ROOT);
+        if ("127.0.0.1".equals(h) || "localhost".equals(h) || "::1".equals(h)) {
+            return h;
+        }
+        return "127.0.0.1";
+    }
+
     private void startHttpServer() {
+        String safeHost = enforceLoopbackHost(httpHost);
+        if (!safeHost.equalsIgnoreCase(httpHost)) {
+            logger.warning("Telemetry HTTP host '" + httpHost
+                    + "' is non-loopback; forcing loopback binding to " + safeHost + " for security.");
+        }
         try {
-            HttpServer server = HttpServer.create(new InetSocketAddress(httpHost, httpPort), 0);
+            HttpServer server = HttpServer.create(new InetSocketAddress(safeHost, httpPort), 0);
             server.createContext("/metrics", this::handleMetricsRequest);
             server.setExecutor(null);
             server.start();
             this.httpServer = server;
-            logger.info("PiScaleMC telemetry endpoint listening on http://" + httpHost + ":" + httpPort + "/metrics");
+            logger.info("PiScaleMC telemetry endpoint listening on http://" + safeHost + ":" + httpPort + "/metrics");
         } catch (IOException ex) {
-            logger.warning("Could not start telemetry HTTP server on " + httpHost + ":" + httpPort + ": " + ex.getMessage());
+            logger.warning("Could not start telemetry HTTP server on " + safeHost + ":" + httpPort + ": " + ex.getMessage());
         }
     }
 

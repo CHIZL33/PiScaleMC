@@ -151,3 +151,14 @@ python3 tools/delta-prune/delta_prune.py inspect --world /opt/piscalemc/persiste
 ```
 
 See `tools/delta-prune/README.md` for `pack`, `prune --dry-run`, and `restore`.
+
+---
+
+## 8. Security Checklist for `play.chez.games`
+
+- **Hide your home IP:** Use **`playit.gg`** (`--enable-firewall --use-playit` in `setup-pi.sh`) so you don't expose your home IP or open inbound router ports.
+- **Never port-forward SSH (`22`):** Keep SSH LAN-only (or behind Tailscale). `fail2ban` is installed by `setup-pi.sh` and `ufw limit 22/tcp` rate-limits brute force attempts.
+- **Keep authentication strict:** Both config profiles ship with `online-mode=true`, `enforce-secure-profile=true`, `enable-rcon=false`, `enable-query=false`, `enable-command-block=false`, and `log-ips=false` (privacy).
+- **Ranks & permissions:** Install **LuckPerms** via `--with-addons` and grant yourself admin only via console (`lp user <YourName> permission set piscalemc.admin true`). Never give untrusted players OP.
+- **Backups:** Run periodic `delta_prune.py pack` backups off the microSD card (USB drive, PC, or cloud) before updating Minecraft versions.
+

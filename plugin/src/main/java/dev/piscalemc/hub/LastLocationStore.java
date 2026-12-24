@@ -35,6 +35,13 @@ public final class LastLocationStore {
     ) {
         public SavedLocation {
             Objects.requireNonNull(world, "world");
+            if (world.isBlank() || world.contains("..") || world.indexOf('\0') >= 0) {
+                throw new IllegalArgumentException("Invalid world name: " + world);
+            }
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                    || !Float.isFinite(yaw) || !Float.isFinite(pitch)) {
+                throw new IllegalArgumentException("SavedLocation coordinates must be finite");
+            }
         }
     }
 

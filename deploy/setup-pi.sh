@@ -18,6 +18,9 @@ FORCE_CONFIGS=0
 FORCE_SPARK=0
 BUILD_PLUGIN=0
 PLUGIN_SRC_DIR=""
+ENABLE_FIREWALL=0
+USE_PLAYIT=0
+WITH_ADDONS=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
@@ -36,6 +39,9 @@ Options:
   --force-configs               Overwrite existing server config files
   --force-spark                 Download spark jar even on Paper 1.21+ (which bundles spark)
   --build-plugin [dir]          Optionally build PiScaleMC plugin via Gradle (default: ../plugin)
+  --with-addons                 Download trusted community addons (LuckPerms)
+  --enable-firewall             Configure ufw firewall (limits SSH; opens MC ports unless --use-playit)
+  --use-playit                  Pair with --enable-firewall to skip opening inbound MC ports (playit.gg)
   --dry-run                     Print actions without making changes
   -h, --help                    Show this help message
 EOF
@@ -122,6 +128,18 @@ while [[ $# -gt 0 ]]; do
         shift
       fi
       ;;
+    --with-addons)
+      WITH_ADDONS=1
+      shift
+      ;;
+    --enable-firewall)
+      ENABLE_FIREWALL=1
+      shift
+      ;;
+    --use-playit)
+      USE_PLAYIT=1
+      shift
+      ;;
     --dry-run)
       DRY_RUN=1
       shift
@@ -183,7 +201,10 @@ if [[ "$ROOT_SRC" == /dev/mmcblk* ]]; then
 fi
 
 # 2. Install required packages idempotently
-PACKAGES=(openjdk-21-jre-headless curl jq zram-tools rsync)
+PACKAGES=(openjdk-21-jre-headless curl jq zram-tools rsync fail2ban)
+if [[ "$ENABLE_FIREWALL" -eq 1 ]]; then
+  PACKAGES+=(ufw)
+fi
 MISSING_PKGS=()
 for pkg in "${PACKAGES[@]}"; do
   if ! dpkg -s "$pkg" >/dev/null 2>&1; then
@@ -437,6 +458,17 @@ else
   log "Paper 1.21+ bundles spark natively; skipping separate spark download (use --force-spark to override)."
 fi
 
+if [[ "$WITH_ADDONS" -eq 1 ]]; then
+  log "Downloading trusted community addon: LuckPerms (metadata.luckperms.net)..."
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    printf '[dry-run] Resolve https://metadata.luckperms.net/data/all (.downloads.bukkit) -> %s/plugins/LuckPerms.jar\n' "$INSTALL_DIR"
+  else
+    LP_URL="$(curl -fsSL -A "$PAPER_UA" "https://metadata.luckperms.net/data/all" | jq -r '.downloads.bukkit // empty')"
+    [[ -n "$LP_URL" ]] || err "Failed to resolve LuckPerms download URL."
+    download_file "$LP_URL" "${INSTALL_DIR}/plugins/LuckPerms.jar"
+  fi
+fi
+
 # 7b. Optional Gradle plugin build helper
 if [[ "$BUILD_PLUGIN" -eq 1 ]]; then
   log "Building PiScaleMC plugin from ${PLUGIN_SRC_DIR}..."
@@ -522,6 +554,22 @@ fi
 
 # Ownership & systemd reload
 run_cmd chown -R "${SERVICE_USER}:${SERVICE_USER}" "$INSTALL_DIR"
+
+# Optional ufw firewall hardening
+if [[ "$ENABLE_FIREWALL" -eq 1 ]]; then
+  log "Configuring ufw firewall (use_playit=${USE_PLAYIT})..."
+  run_cmd ufw default deny incoming
+  run_cmd ufw default allow outgoing
+  run_cmd ufw limit 22/tcp comment 'Rate-limit SSH'
+  if [[ "$USE_PLAYIT" -eq 1 ]]; then
+    log "Skipping inbound Minecraft ports (25565/tcp, 19132/udp) because --use-playit is enabled."
+  else
+    run_cmd ufw allow 25565/tcp comment 'Minecraft Java'
+    run_cmd ufw allow 19132/udp comment 'Minecraft Bedrock (Geyser)'
+  fi
+  run_cmd ufw --force enable
+fi
+
 run_cmd systemctl daemon-reload
 run_cmd systemctl enable piscalemc-governor.service
 if [[ "$USE_TMPFS" -eq 1 ]]; then
