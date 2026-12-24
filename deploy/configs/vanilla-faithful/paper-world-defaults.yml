@@ -56,7 +56,8 @@ hopper:
   ignore-occluding-blocks: false
 
 misc:
-  redstone-implementation: ALTERNATE_CURRENT
+  # Keep VANILLA for 100% vanilla-faithful redstone timing; switch to ALTERNATE_CURRENT or EIGENCRAFT for dust-lag reduction.
+  redstone-implementation: VANILLA
   update-pathfinding-on-block-update: true
   max-leash-distance: 10.0
 
