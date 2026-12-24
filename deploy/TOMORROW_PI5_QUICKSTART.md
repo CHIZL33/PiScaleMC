@@ -147,7 +147,7 @@ Open `http://127.0.0.1:8765/` in your browser (if running on the Pi, forward via
 During maintenance (server stopped or idle):
 
 ```bash
-python3 tools/delta-prune/delta_prune.py inspect --world /opt/piscalemc/persistent/world --manifest /opt/piscalemc/plugins/PiScaleMC/delta-manifests/world.psdm
+python3 tools/delta-prune/delta_prune.py inspect --regions /opt/piscalemc/persistent/world/region --manifest /opt/piscalemc/plugins/PiScaleMC/delta-manifests/world.psdm
 ```
 
 See `tools/delta-prune/README.md` for `pack`, `prune --dry-run`, and `restore`.

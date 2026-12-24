@@ -8,6 +8,8 @@ Output JAR: `plugin/build/libs/PiScaleMC-0.1.0-SNAPSHOT.jar`
 
 ## Option 1: Raspberry Pi 5 (ARM64, Raspberry Pi OS / Debian Bookworm 64-bit)
 
+> **Warning:** Do **NOT** run `sudo apt install gradle` on Raspberry Pi OS / Debian / Ubuntu — the distro package is often Gradle `4.4.1`, which crashes on Kotlin DSL (`build.gradle.kts`) and Java 21. Always install Gradle `8.10.2` directly as shown below.
+
 ```bash
 sudo apt-get update
 sudo apt-get install -y openjdk-21-jdk-headless git

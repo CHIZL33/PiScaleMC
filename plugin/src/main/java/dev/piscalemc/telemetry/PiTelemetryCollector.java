@@ -317,7 +317,10 @@ public final class PiTelemetryCollector {
 
     private void writeAtomicJson(Path target, String json) {
         try {
-            Files.createDirectories(target.getParent());
+            Path parent = target.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
             Files.writeString(tmp, json, StandardCharsets.UTF_8);
             try {
@@ -389,7 +392,8 @@ public final class PiTelemetryCollector {
             return null;
         }
         try {
-            Process proc = new ProcessBuilder("vcgencmd", "get_throttled")
+            String bin = resolveVcgencmdBinary();
+            Process proc = new ProcessBuilder(bin, "get_throttled")
                     .redirectErrorStream(true)
                     .start();
             if (!proc.waitFor(2, TimeUnit.SECONDS)) {
@@ -468,11 +472,21 @@ public final class PiTelemetryCollector {
         return new LoadAvg(l1, l5, l15);
     }
 
+    private static String resolveVcgencmdBinary() {
+        for (String candidate : new String[]{"/usr/bin/vcgencmd", "/opt/vc/bin/vcgencmd"}) {
+            if (Files.isExecutable(Path.of(candidate))) {
+                return candidate;
+            }
+        }
+        return "vcgencmd";
+    }
+
     public static DiskStats parseDiskStats(String raw, String deviceFilter) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         String filter = (deviceFilter == null || deviceFilter.isBlank()) ? "mmcblk0" : deviceFilter.trim();
+        DiskStats fallback = null;
         for (String line : LINE_SPLIT.split(raw)) {
             String trimmed = line.trim();
             if (trimmed.isEmpty()) continue;
@@ -490,8 +504,18 @@ public final class PiTelemetryCollector {
                         parseLongSafe(parts[12])
                 );
             }
+            if (fallback == null && (dev.equals("mmcblk0") || dev.equals("nvme0n1") || dev.equals("sda") || dev.equals("vda"))) {
+                fallback = new DiskStats(
+                        dev,
+                        parseLongSafe(parts[3]),
+                        parseLongSafe(parts[7]),
+                        parseLongSafe(parts[5]),
+                        parseLongSafe(parts[9]),
+                        parseLongSafe(parts[12])
+                );
+            }
         }
-        return null;
+        return fallback;
     }
 
     public static ThrottleStatus parseVcgencmdThrottled(String raw) {

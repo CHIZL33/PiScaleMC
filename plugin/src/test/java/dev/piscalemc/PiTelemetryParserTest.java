@@ -64,6 +64,13 @@ class PiTelemetryParserTest {
         assertEquals(10.0, stats.readMb(), 0.01);
         assertEquals(40.0, stats.writeMb(), 0.01);
         assertEquals(1400L, stats.ioTimeMs());
+
+        // Fallback to nvme0n1 when mmcblk0 is absent (e.g. NVMe HAT or USB SSD boot).
+        String nvmeSample = " 259       0 nvme0n1 500 5 10240 200 1000 10 20480 400 0 600 600 0 0 0 0 0 0\n";
+        DiskStats nvmeStats = PiTelemetryCollector.parseDiskStats(nvmeSample, "mmcblk0");
+        assertNotNull(nvmeStats);
+        assertEquals("nvme0n1", nvmeStats.device());
+        assertEquals(5.0, nvmeStats.readMb(), 0.01);
     }
 
     @Test

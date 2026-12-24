@@ -8,7 +8,7 @@ set -euo pipefail
 # Defaults
 ENGINE="folia"
 PROFILE="vanilla-faithful"
-MC_VERSION="latest"
+MC_VERSION="1.21.4"
 INSTALL_DIR="/opt/piscalemc"
 SERVICE_USER="piscalemc"
 TMPFS_SIZE="3G"
@@ -20,6 +20,7 @@ BUILD_PLUGIN=0
 PLUGIN_SRC_DIR=""
 ENABLE_FIREWALL=0
 USE_PLAYIT=0
+INSTALL_PLAYIT=0
 WITH_ADDONS=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -31,7 +32,7 @@ Options:
   --engine folia|paper          Server engine to install (default: folia)
   --profile vanilla-faithful|extreme
                                 Config profile to install (default: vanilla-faithful)
-  --mc-version <ver|latest>     Minecraft version (default: latest)
+  --mc-version <ver|latest>     Minecraft version (default: 1.21.4; 'latest' may pull untested 26.x)
   --install-dir <path>          Installation directory (default: /opt/piscalemc)
   --user <name>                 System user to run server (default: piscalemc)
   --tmpfs-size <size>           RAM-backed staging tmpfs size (default: 3G)
@@ -42,6 +43,7 @@ Options:
   --with-addons                 Download trusted community addons (LuckPerms)
   --enable-firewall             Configure ufw firewall (limits SSH; opens MC ports unless --use-playit)
   --use-playit                  Pair with --enable-firewall to skip opening inbound MC ports (playit.gg)
+  --install-playit              Install official playit.gg agent (implies --use-playit for firewall)
   --print-fan-curve             Print recommended Pi 5 /boot/firmware/config.txt PWM fan curve and exit
   --dry-run                     Print actions without making changes
   -h, --help                    Show this help message
@@ -141,6 +143,11 @@ while [[ $# -gt 0 ]]; do
       USE_PLAYIT=1
       shift
       ;;
+    --install-playit)
+      INSTALL_PLAYIT=1
+      USE_PLAYIT=1
+      shift
+      ;;
     --print-fan-curve)
       if [[ -f "${SCRIPT_DIR}/pi5-fan-curve.conf" ]]; then
         cat "${SCRIPT_DIR}/pi5-fan-curve.conf"
@@ -225,10 +232,13 @@ if [[ "$ROOT_SRC" == /dev/mmcblk* ]]; then
   fi
 fi
 
-# 2. Install required packages idempotently
-PACKAGES=(openjdk-21-jre-headless curl jq zram-tools rsync fail2ban)
+# 2. Install required packages idempotently (includes minimal Pi OS Lite deps)
+PACKAGES=(openjdk-21-jre-headless ca-certificates curl jq python3 zram-tools rsync fail2ban)
 if [[ "$ENABLE_FIREWALL" -eq 1 ]]; then
   PACKAGES+=(ufw)
+fi
+if [[ "$INSTALL_PLAYIT" -eq 1 ]]; then
+  PACKAGES+=(gnupg)
 fi
 MISSING_PKGS=()
 for pkg in "${PACKAGES[@]}"; do
@@ -249,6 +259,9 @@ fi
 if ! id "$SERVICE_USER" >/dev/null 2>&1; then
   log "Creating system user: ${SERVICE_USER}"
   run_cmd useradd --system --home-dir "$INSTALL_DIR" --shell /usr/sbin/nologin --create-home "$SERVICE_USER"
+fi
+if getent group video >/dev/null 2>&1; then
+  run_cmd usermod -aG video "$SERVICE_USER" || warn "Could not add ${SERVICE_USER} to 'video' group (vcgencmd may fail)."
 fi
 
 run_cmd mkdir -p "$INSTALL_DIR" "$INSTALL_DIR/plugins" "$INSTALL_DIR/persistent" "$INSTALL_DIR/backups" "$INSTALL_DIR/logs"
@@ -309,8 +322,9 @@ if [[ "$USE_TMPFS" -eq 1 ]]; then
   FSTAB_LINE="tmpfs ${INSTALL_DIR}/stage tmpfs defaults,noatime,nodiratime,size=${TMPFS_SIZE},uid=${SVC_UID},gid=${SVC_GID},mode=0750 0 0"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     printf '[dry-run] Would ensure /etc/fstab contains: %s\n' "$FSTAB_LINE"
-  elif ! grep -qsF "${INSTALL_DIR}/stage" /etc/fstab; then
+  elif ! awk -v p="${INSTALL_DIR}/stage" '!/^[[:space:]]*#/ && $2 == p { found=1 } END { exit !found }' /etc/fstab; then
     printf '%s\n' "$FSTAB_LINE" >>/etc/fstab
+    systemctl daemon-reload >/dev/null 2>&1 || true
     mount "${INSTALL_DIR}/stage" || warn "Failed to mount ${INSTALL_DIR}/stage right now; check fstab/size."
   else
     log "tmpfs entry already present in /etc/fstab."
@@ -505,9 +519,15 @@ if [[ "$BUILD_PLUGIN" -eq 1 ]]; then
     if [[ -x "${PLUGIN_SRC_DIR}/gradlew" ]]; then
       (cd "$PLUGIN_SRC_DIR" && ./gradlew --no-daemon build)
     elif command -v gradle >/dev/null 2>&1; then
-      (cd "$PLUGIN_SRC_DIR" && gradle --no-daemon build)
+      GRADLE_MAJOR="$(gradle --version 2>/dev/null | awk '/^Gradle / {split($2, a, "."); print a[1]; exit}' || echo 0)"
+      if [[ "$GRADLE_MAJOR" =~ ^[0-9]+$ && "$GRADLE_MAJOR" -ge 8 ]]; then
+        (cd "$PLUGIN_SRC_DIR" && gradle --no-daemon build)
+      else
+        warn "System Gradle (${GRADLE_MAJOR}.x) is too old for Kotlin DSL + Java 21 (need Gradle 8.x+; Debian apt often ships 4.4.1)."
+        warn "Download the pre-built PiScaleMC-*.jar from GitHub Actions/Releases or install portable Gradle 8.10.2 (see plugin/BUILD.md)."
+      fi
     else
-      warn "Neither ./gradlew nor system 'gradle' found. Install gradle/JDK 21 (e.g. apt install openjdk-21-jdk-headless gradle) or build on another machine."
+      warn "Neither ./gradlew nor system Gradle 8+ found. Download the pre-built PiScaleMC-*.jar from GitHub Releases or install portable Gradle 8.10.2 (see plugin/BUILD.md)."
     fi
     BUILT_JAR="$(find "${PLUGIN_SRC_DIR}/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' 2>/dev/null | head -n 1 || true)"
     if [[ -n "$BUILT_JAR" ]]; then
@@ -575,6 +595,23 @@ if [[ -f "${SCRIPT_DIR}/piscalemc.service" ]]; then
   fi
 else
   warn "piscalemc.service not found next to setup-pi.sh; install manually."
+fi
+
+# Optional official playit.gg agent installation
+if [[ "$INSTALL_PLAYIT" -eq 1 ]]; then
+  log "Installing official playit.gg agent (packages.playit.gg)..."
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    printf '[dry-run] Add playit.gg GPG keyring (/usr/share/keyrings/playit.gpg) + playit-debian.list and apt-get install -y playit\n'
+  elif ! command -v playit >/dev/null 2>&1; then
+    curl -fsSL https://packages.playit.gg/keys/playit.gpg | gpg --dearmor --yes -o /usr/share/keyrings/playit.gpg
+    chmod 0644 /usr/share/keyrings/playit.gpg
+    curl -fsSL -o /etc/apt/sources.list.d/playit.list https://packages.playit.gg/repo-files/playit-debian.list
+    env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+    env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends playit
+    log "playit installed! Run 'playit setup' once to link your tunnel."
+  else
+    log "playit is already installed."
+  fi
 fi
 
 # Ownership & systemd reload

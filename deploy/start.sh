@@ -104,7 +104,11 @@ MEM_GB=$(( (MEM_MB + 512) / 1024 ))
 # Check if tmpfs staging dir is mounted inside working directory or specified
 TMPFS_ACTIVE=0
 if [[ -n "$STAGE_DIR" && -d "$STAGE_DIR" ]]; then
-  TMPFS_ACTIVE=1
+  if command -v mountpoint >/dev/null 2>&1 && mountpoint -q "$STAGE_DIR"; then
+    TMPFS_ACTIVE=1
+  else
+    warn "--stage-dir '${STAGE_DIR}' is not a mountpoint; treating tmpfs as inactive for heap sizing."
+  fi
 elif [[ -d "./stage" ]] && command -v mountpoint >/dev/null 2>&1 && mountpoint -q "./stage"; then
   TMPFS_ACTIVE=1
   STAGE_DIR="./stage"
@@ -125,8 +129,14 @@ if [[ -r /sys/class/thermal/thermal_zone0/temp ]]; then
   fi
 fi
 
+VCGENCMD_BIN=""
 if command -v vcgencmd >/dev/null 2>&1; then
-  THROTTLED="$(vcgencmd get_throttled 2>/dev/null || true)"
+  VCGENCMD_BIN="$(command -v vcgencmd)"
+elif [[ -x /usr/bin/vcgencmd ]]; then
+  VCGENCMD_BIN="/usr/bin/vcgencmd"
+fi
+if [[ -n "$VCGENCMD_BIN" ]]; then
+  THROTTLED="$("$VCGENCMD_BIN" get_throttled 2>/dev/null || true)"
   if [[ -n "$THROTTLED" && "$THROTTLED" != "throttled=0x0" ]]; then
     warn "Raspberry Pi reports throttling/power event: ${THROTTLED}"
   fi
@@ -170,6 +180,10 @@ if command -v "$JAVA_BIN" >/dev/null 2>&1; then
   fi
 else
   JAVA_VER_LINE="(java not found in PATH)"
+  if [[ "$DRY_RUN" -eq 0 ]]; then
+    printf '[piscalemc-start][ERROR] Java 21 runtime (%s) not found. Install openjdk-21-jre-headless or set JAVA_BIN.\n' "$JAVA_BIN" >&2
+    exit 1
+  fi
 fi
 
 log "arch=${ARCH} cores=${CORES} ram=${MEM_GB}G(${MEM_MB}MB) cpu_temp=${TEMP_STR} tmpfs=${TMPFS_ACTIVE}"

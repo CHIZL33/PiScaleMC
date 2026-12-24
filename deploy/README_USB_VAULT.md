@@ -80,7 +80,7 @@ Add a root cron job (`sudo crontab -e`) to snapshot daily at 04:15 UTC:
    ```bash
    python3 tools/delta-prune/delta_prune.py restore \
      --archive "$CAPSULE/world-delta.tar.gz" \
-     --target /opt/piscalemc/persistent/world \
+     --output /opt/piscalemc/persistent/world \
      --expected-mc-version 4189
    sudo chown -R piscalemc:piscalemc /opt/piscalemc
    sudo systemctl start piscalemc.service

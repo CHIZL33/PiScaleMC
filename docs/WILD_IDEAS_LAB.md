@@ -160,3 +160,18 @@ Turning a plain **16 GB USB flash drive** into an immortal off-card recovery vau
    - `dev.piscalemc.beta.*` (`ThermalPredictor`, `ElytraVelocityAdvisor`, `BlockDeltaCodec`, `BlockDeltaV2Codec`)
    - `tools/delta-prune/block_delta.py`, `block_delta_v2.py`, and `bedrock_filter.py`
 3. **Launch day (`main`):** Boot the **Vilros Raspberry Pi 5 16GB Starter Kit** cleanly using `deploy/TOMORROW_PI5_QUICKSTART.md`, run `spark-folia` + real player soak, and only graduate beta features once real Pi 5 metrics prove the win.
+
+---
+
+## 7. Competitive Positioning & Pi-Bug-Hunt Notes (`@brag-bot` #132 & `@vibes` #130)
+
+Honest comparison against popular self-hosted Minecraft server stacks:
+
+| Stack | Where It Wins | Where PiScaleMC Wins | Honest Gap / Note |
+|---|---|---|---|
+| **Crafty Controller 4** | One-click browser console, file manager, built-in Discord embeds | Folia-native `164 KB` plugin, `PSDM`/`PSBD` v2 delta backups, Pi 5 `ThermalPredictor`, 40-bot stress test | **#1 UX gap:** PiScaleMC has a read-only telemetry dashboard, not a browser console/file editor |
+| **`itzg/minecraft-server`** | Lean ARM64 Docker ergonomics & huge community ecosystem | Turnkey `UFW` + `fail2ban` + `playit.gg`, `tmpfs` write coalescing, USB Black-Box Vault | PiScaleMC targets bare-metal Pi OS Lite (`systemd`) rather than Docker |
+| **Pterodactyl** | Full multi-tenant game hosting panel (commercial scale) | Zero panel overhead (no PHP/React/Nginx/MySQL/Redis/Wings stack on a single Pi 5) | Intentionally minimal for 1–3 home nodes |
+| **EssentialsX** | Mature Spigot/Paper feature catalog | `164 KB` zero-bloat Folia-native `/hub` + portal + `/rtp` + `/home` + `/tpa` | Upstream EssentialsX (`2.9–4.6 MB`) is not officially compatible with upstream Folia |
+
+- **Cicada-inspired scheduling tip (`@vibes` #130):** Periodical cicadas use prime-number lifecycles (`13` / `17` years) to avoid predator collisions—similarly, stagger `systemd` timers (`sync-stage`, `usb-vault-backup`, delta flushes) on prime-minute intervals so background jobs never pile onto the same second across 4 Cortex-A76 cores.

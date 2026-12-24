@@ -93,6 +93,29 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+notify_discord() {
+  local status="$1"
+  local detail="$2"
+  local webhook="${DISCORD_WEBHOOK_URL:-}"
+  [[ -n "$webhook" ]] || return 0
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    printf '[dry-run] Would POST Discord webhook (%s): %s\n' "$status" "$detail"
+    return 0
+  fi
+  if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    local payload
+    payload="$(python3 -c 'import json,sys; print(json.dumps({"content": sys.argv[1]}))' "[PiScaleMC USB Vault] ${status}: ${detail}")"
+    curl -fsSL -X POST -H 'Content-Type: application/json' -d "$payload" "$webhook" >/dev/null 2>&1 || warn "Discord webhook notification failed."
+  fi
+}
+
+on_error() {
+  local code=$?
+  notify_discord "FAILED (exit ${code})" "Backup error on $(hostname) for world '${WORLD_NAME}'."
+  exit "$code"
+}
+trap on_error ERR
+
 if ! [[ "$MAX_SNAPSHOTS" =~ ^[0-9]+$ ]] || [[ "$MAX_SNAPSHOTS" -lt 1 ]]; then
   err "--max-snapshots must be a positive integer (got '${MAX_SNAPSHOTS}')"
 fi
@@ -133,15 +156,15 @@ run_cmd mkdir -p "$CAPSULE_TMP"
 # 2. Pack seed-delta world archive if manifest + regions exist
 REGION_DIR="${WORLD_DIR}/region"
 if [[ -f "$MANIFEST_FILE" && -d "$REGION_DIR" && -f "$DELTA_TOOL" ]]; then
-  PACK_CMD=(python3 "$DELTA_TOOL" pack --world "$WORLD_DIR" --manifest "$MANIFEST_FILE" --output "${CAPSULE_TMP}/${WORLD_NAME}-delta.tar.gz")
-  if [[ -n "$EXPECTED_MC_VERSION" ]]; then
-    PACK_CMD+=(--expected-mc-version "$EXPECTED_MC_VERSION")
-  fi
+  PACK_CMD=(python3 "$DELTA_TOOL" pack --manifest "$MANIFEST_FILE" --regions "$REGION_DIR" --output "${CAPSULE_TMP}/${WORLD_NAME}-delta.tar.gz")
   log "Packing seed-delta world backup..."
   run_cmd "${PACK_CMD[@]}"
+  if [[ -n "$EXPECTED_MC_VERSION" ]]; then
+    log "Note: --expected-mc-version (${EXPECTED_MC_VERSION}) is enforced during 'delta_prune.py restore'/'prune' (pack records manifest version)."
+  fi
 else
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    printf '[dry-run] Would run delta_prune.py pack if manifest (%s) and regions (%s) exist\n' "$MANIFEST_FILE" "$REGION_DIR"
+    printf '[dry-run] Would run delta_prune.py pack --manifest "%s" --regions "%s" --output "%s/%s-delta.tar.gz" (if present)\n' "$MANIFEST_FILE" "$REGION_DIR" "$CAPSULE_TMP" "$WORLD_NAME"
   else
     warn "Skipping delta pack (missing manifest, region dir, or delta_prune.py)."
   fi
@@ -177,9 +200,12 @@ else
   (
     cd "$CAPSULE_TMP"
     shopt -s nullglob
-    files=(*)
-    if [[ "${#files[@]}" -gt 0 ]]; then
-      sha256sum "${files[@]}" > SHA256SUMS.txt
+    regular_files=()
+    for f in *; do
+      [[ -f "$f" ]] && regular_files+=("$f")
+    done
+    if [[ "${#regular_files[@]}" -gt 0 ]]; then
+      sha256sum "${regular_files[@]}" > SHA256SUMS.txt
     else
       : > SHA256SUMS.txt
     fi
@@ -192,7 +218,7 @@ fi
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf '[dry-run] Prune oldest capsule-* directories under "%s" beyond newest %d\n' "$VAULT_ROOT" "$MAX_SNAPSHOTS"
 else
-  mapfile -t CAPSULES < <(find "$VAULT_ROOT" -maxdepth 1 -mindepth 1 -type d -name 'capsule-*' | sort)
+  mapfile -d '' -t CAPSULES < <(find "$VAULT_ROOT" -maxdepth 1 -mindepth 1 -type d -name 'capsule-*' -print0 | sort -z)
   TOTAL="${#CAPSULES[@]}"
   if [[ "$TOTAL" -gt "$MAX_SNAPSHOTS" ]]; then
     REMOVE_COUNT=$(( TOTAL - MAX_SNAPSHOTS ))
@@ -204,4 +230,5 @@ else
   fi
 fi
 
+notify_discord "OK" "Saved ${CAPSULE_DIR##*/} (${COPIED} state files) on $(hostname)."
 log "USB Black-Box backup complete! (Remember: keep swap in zram, never on USB.)"
