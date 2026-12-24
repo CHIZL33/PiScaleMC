@@ -31,6 +31,42 @@ commands:
     description: Safely teleport to a random location in the survival world.
     usage: /rtp
     permission: piscalemc.rtp
+  sethome:
+    description: Save a named home at your current location.
+    usage: /sethome [name]
+    permission: piscalemc.homes
+  home:
+    description: Teleport to one of your saved homes.
+    usage: /home [name]
+    permission: piscalemc.homes
+  delhome:
+    description: Delete one of your saved homes.
+    usage: /delhome <name>
+    permission: piscalemc.homes
+  homes:
+    description: List your saved homes.
+    usage: /homes
+    permission: piscalemc.homes
+  tpa:
+    description: Send a teleport request to another player.
+    usage: /tpa <player>
+    permission: piscalemc.tpa
+  tpaccept:
+    description: Accept a pending teleport request.
+    usage: /tpaccept
+    permission: piscalemc.tpa
+  tpdeny:
+    description: Deny a pending teleport request.
+    usage: /tpdeny
+    permission: piscalemc.tpa
+  rules:
+    description: View the server rules.
+    usage: /rules
+    permission: piscalemc.rules
+  ping:
+    description: Check your current connection latency.
+    usage: /ping
+    permission: piscalemc.ping
 
 permissions:
   piscalemc.admin:
@@ -44,4 +80,16 @@ permissions:
     default: true
   piscalemc.rtp:
     description: Allows players to use /rtp.
+    default: true
+  piscalemc.homes:
+    description: Allows players to use /sethome, /home, /delhome, and /homes.
+    default: true
+  piscalemc.tpa:
+    description: Allows players to use /tpa, /tpaccept, and /tpdeny.
+    default: true
+  piscalemc.rules:
+    description: Allows players to use /rules.
+    default: true
+  piscalemc.ping:
+    description: Allows players to use /ping.
     default: true

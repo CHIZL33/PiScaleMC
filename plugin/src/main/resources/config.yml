@@ -119,3 +119,17 @@ hub:
     max-radius: 2500
     cooldown-seconds: 60
     max-attempts: 12
+
+# Lightweight Folia-safe server essentials for play.chez.games.
+essentials:
+  server-name: "play.chez.games"
+  homes-file: "homes.json"
+  max-homes: 3
+  tpa-expire-seconds: 60
+  styled-join-quit: true
+  tablist-enabled: true
+  rules:
+    - "Be respectful to everyone."
+    - "No griefing, stealing, or cheating."
+    - "No lag machines or abusive chunk loaders."
+    - "Have fun on play.chez.games!"

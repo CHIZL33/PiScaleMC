@@ -4,6 +4,10 @@ import dev.piscalemc.api.DeltaBridge;
 import dev.piscalemc.command.PiScaleCommand;
 import dev.piscalemc.config.ProfileManager;
 import dev.piscalemc.entity.EntityOptimizer;
+import dev.piscalemc.essentials.EssentialsCommands;
+import dev.piscalemc.essentials.HomeStore;
+import dev.piscalemc.essentials.ServerPolishListener;
+import dev.piscalemc.essentials.TpaManager;
 import dev.piscalemc.governor.TpsGovernor;
 import dev.piscalemc.hub.HubCommands;
 import dev.piscalemc.hub.HubPortalListener;
@@ -41,6 +45,10 @@ public final class PiScalePlugin extends JavaPlugin {
     private LastLocationStore lastLocationStore;
     private SafeRtpService rtpService;
     private HubPortalListener hubPortalListener;
+    private HomeStore homeStore;
+    private TpaManager tpaManager;
+    private EssentialsCommands essentialsCommands;
+    private ServerPolishListener serverPolishListener;
 
     @Override
     public void onEnable() {
@@ -99,6 +107,36 @@ public final class PiScalePlugin extends JavaPlugin {
             }
         }
 
+        Path homesFile = getDataFolder().toPath().resolve(
+                config.getString("essentials.homes-file", "homes.json")
+        );
+        this.homeStore = new HomeStore(homesFile, config.getInt("essentials.max-homes", 3), getLogger());
+        int loadedHomes = this.homeStore.load();
+        this.tpaManager = new TpaManager(config.getInt("essentials.tpa-expire-seconds", 60));
+        String serverName = config.getString("essentials.server-name", "play.chez.games");
+        this.essentialsCommands = new EssentialsCommands(
+                homeStore,
+                tpaManager,
+                platformScheduler,
+                serverName,
+                config.getStringList("essentials.rules")
+        );
+        this.serverPolishListener = new ServerPolishListener(
+                platformScheduler,
+                governor,
+                tpaManager,
+                serverName,
+                config.getBoolean("essentials.styled-join-quit", true),
+                config.getBoolean("essentials.tablist-enabled", true)
+        );
+        getServer().getPluginManager().registerEvents(serverPolishListener, this);
+        for (String essCmdName : new String[]{"sethome", "home", "delhome", "homes", "tpa", "tpaccept", "tpdeny", "rules", "ping"}) {
+            PluginCommand essCmd = getCommand(essCmdName);
+            if (essCmd != null) {
+                essCmd.setExecutor(essentialsCommands);
+            }
+        }
+
         PluginCommand cmd = getCommand("piscalemc");
         if (cmd != null) {
             PiScaleCommand handler = new PiScaleCommand(
@@ -118,11 +156,12 @@ public final class PiScalePlugin extends JavaPlugin {
         governor.start();
         idleMaintenance.start();
         telemetryCollector.start();
+        serverPolishListener.start();
 
         getLogger().info("PiScaleMC enabled on " + platformScheduler.getPlatformName()
                 + " | active-profile=" + profileManager.getActiveProfileName()
                 + " | hub=" + (hubPortalListener.isEnabled() ? hubPortalListener.getHubWorldName() : "disabled")
-                + " (savedLocs=" + loadedLocations + ")"
+                + " (savedLocs=" + loadedLocations + ", homes=" + loadedHomes + ")"
                 + " | " + deltaBridge.getStatusSummary());
     }
 
@@ -149,8 +188,14 @@ public final class PiScalePlugin extends JavaPlugin {
                 getLogger().warning("Failed to flush delta tracker on shutdown: " + t.getMessage());
             }
         }
+        if (serverPolishListener != null) {
+            serverPolishListener.stop();
+        }
         if (lastLocationStore != null) {
             lastLocationStore.saveIfDirty();
+        }
+        if (homeStore != null) {
+            homeStore.saveIfDirty();
         }
         if (platformScheduler != null) {
             platformScheduler.cancelAll();
@@ -191,6 +236,24 @@ public final class PiScalePlugin extends JavaPlugin {
                     config.getString("hub.survival-world", "world"),
                     config.getBoolean("hub.nether-portal-returns", true)
             );
+        }
+        if (homeStore != null) {
+            homeStore.setMaxHomes(config.getInt("essentials.max-homes", 3));
+        }
+        if (tpaManager != null) {
+            tpaManager.setExpireSeconds(config.getInt("essentials.tpa-expire-seconds", 60));
+        }
+        String serverName = config.getString("essentials.server-name", "play.chez.games");
+        if (essentialsCommands != null) {
+            essentialsCommands.updateSettings(serverName, config.getStringList("essentials.rules"));
+        }
+        if (serverPolishListener != null) {
+            serverPolishListener.updateSettings(
+                    serverName,
+                    config.getBoolean("essentials.styled-join-quit", true),
+                    config.getBoolean("essentials.tablist-enabled", true)
+            );
+            serverPolishListener.start();
         }
     }
 
