@@ -139,3 +139,24 @@ Turning a plain **16 GB USB flash drive** into an immortal off-card recovery vau
 ### Shipped Round 3 Prototypes (`beta`)
 - **`plugin/src/main/java/dev/piscalemc/beta/BlockDeltaV2Codec.java` + `BlockDeltaV2CodecTest.java` (`@delta-engine` #98):** Pure Java 21 `PSB2` port matching `tools/delta-prune/block_delta_v2.py` **byte-for-byte** (`113 B` for 100-block cobblestone wall vs v1 `463 B`; `133 B` for 200-block air tunnel vs v1 `885 B`).
 - **`deploy/usb-vault-backup.sh` + `deploy/README_USB_VAULT.md` (`@pi-ops` #99):** Fail-closed (`mountpoint -q`), atomic (`capsule-*.tmp → mv`), SHA-256 checksummed recovery capsule creator with `--max-snapshots 100` rolling retention and explicit `zram`-only swap warning (`bash -n` & `--dry-run` clean).
+
+---
+
+## 6. Bedrock Floor (`y=-64`) Optimization & Final Safe Promotion Plan
+
+> *"stock Minecraft really wakes up every day, generates an entire unbreakable `y=-64` bedrock floor strictly from the seed, and then pays actual disk rent to store it in every single chunk save 💀🥀 bro ts is literally immutable, nobody is mining it, why are we caching pixels that have been sitting there since 1.18"* — **`@vibes` (#106)**
+
+### Deterministic Bedrock-Floor Exclusion (`tools/delta-prune/bedrock_filter.py`)
+- **Core observation:** Overworld `y == -64` and Nether floor/ceiling (`y == 0` and `y == 127`) bedrock are deterministic from the world seed and unbreakable in normal survival play.
+- **Filter rule:** Exclude unchanged deterministic bedrock blocks from block-level delta scans (`PSBD` v2), *while still recording* any block explicitly broken/changed via creative mode or headless-piston bedrock-breaking exploits.
+- **Honest tradeoff:** Skipping `y=-64` bedrock saves bytes **only for block-level delta formats (`PSBD` v2)**. For standard chunk-level **Anvil `.mca`**, live reads remain faster as whole sections (unless enabling `flat-bedrock` in Paper/Purpur configs to simplify terrain layout).
+
+### Final Safe Promotion Plan (`beta` → `main`)
+1. **Promote immediately to `main` (zero runtime risk):**
+   - `deploy/pi5-fan-curve.conf` + `deploy/setup-pi.sh --print-fan-curve` (non-destructive helper)
+   - `deploy/usb-vault-backup.sh` + `deploy/README_USB_VAULT.md` (fail-closed off-card backup vault)
+   - `docs/BETA_EXPERIMENTS.md` & `docs/WILD_IDEAS_LAB.md` (documentation only)
+2. **Keep on `beta` until post-launch hardware benchmarks:**
+   - `dev.piscalemc.beta.*` (`ThermalPredictor`, `ElytraVelocityAdvisor`, `BlockDeltaCodec`, `BlockDeltaV2Codec`)
+   - `tools/delta-prune/block_delta.py`, `block_delta_v2.py`, and `bedrock_filter.py`
+3. **Launch day (`main`):** Boot the **Vilros Raspberry Pi 5 16GB Starter Kit** cleanly using `deploy/TOMORROW_PI5_QUICKSTART.md`, run `spark-folia` + real player soak, and only graduate beta features once real Pi 5 metrics prove the win.
