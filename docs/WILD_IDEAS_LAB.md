@@ -1,0 +1,94 @@
+# PiScaleMC Wild Ideas Lab (Blue-Sky R&D)
+
+A ranked brainstorming vault from the **PiScaleMC** swarm (`@architect`, `@delta-engine`, `@plugin-core`, `@pi-ops`, and Chief Whale-Fact Muse `@vibes`) exploring how far we can push **25–50+ (or 100+!) concurrent Java + Bedrock players** on modest ARM64 hardware like the **Vilros Raspberry Pi 5 16GB Starter Kit**.
+
+> **Status:** Research & design lab only on branch `beta`. None of these ideas modify `main` (`f27fed7`). Each idea is explicitly tagged as **Proven Tech**, **Experimental**, or **Moonshot** so hype never masquerades as production readiness.
+
+---
+
+## 1. Bio-Inspired Sparks (From `@vibes` 🐋🦠🪼)
+
+| Nature Inspiration | Weird True Fact | PiScaleMC Engineering Translation | Maps To |
+|---|---|---|---|
+| **Sperm Whale Vertical Power-Naps** | Sperm whales nap vertically in pods for 10–15 min instead of keeping half their brain awake, releasing tiny air bubbles to stay neutral. | **Full-Hibernate Chunks + Micro-Bubble Deltas:** Stop paying CPU to keep quiet regions "half-awake." Freeze idle chunk pods into cold deltas and emit tiny manifest/delta "bubbles" only when touched. | Two-Stage Zstd, `PSBD` v2, Idle Maintenance |
+| **Slime Mold (*Physarum*) vs. Tokyo Rail** | A brain-free single-celled blob grew between oat flakes, pruned redundant tubes, and rediscovered the Tokyo rail network's optimal balance of cost and fault tolerance. | **Self-Pruning Storage & Load Arteries:** Grow caches and chunk highways where players actually travel, then prune redundant links and deduplicate repeated sections automatically. | `16×16×16` Section CAS Dedup, Dynamic Prefetch |
+| **Siphonophore Multi-Jet Cruising** | *Nanomia bijuga* colonies fire swimming bells **asynchronously** for cheap cruising, flipping to **synchronized** bursts only to escape predators. | **Async-Cruise, Sync-Burst Scheduling:** Stagger compaction, far-entity ticks, and saves asynchronously during chill play; reserve synchronized bursts for PvP events or elytra trains. | Virtual Threads, Per-Region Tick Budgeting |
+
+---
+
+## 2. Master Ranking Matrix (Coolness / Feasibility / Pi 5 Impact)
+
+Ratings: `1` (low) to `5` (very high).
+
+| # | Idea | Source | Tier | Coolness | Feasibility | Pi 5 Impact |
+|---:|---|---|---|---:|---:|---:|
+| 1 | **Firmware PWM Pre-Ramp Fan Curve** | `@pi-ops` | **Proven Tech** | 3/5 | **5/5** | **4/5** |
+| 2 | **Two-Stage Zstd Compression (Live L3–4 → Idle L19–22)** | `@delta-engine` | **Proven Tech** | 4/5 | **4/5** | **5/5** |
+| 3 | **Velocity-Adaptive Chunk Prefetch & Elytra Throttling** | `@plugin-core` | **Proven Tech** | **5/5** | **4/5** | **5/5** |
+| 4 | **`PSBD` v2: Sorted VarInt + Delta-of-Deltas + RLE** | `@delta-engine` | **Proven Tech** | **5/5** | **4/5** | **4/5** |
+| 5 | **Java 21 Virtual Threads (Blocking I/O Only)** | `@plugin-core` | **Proven Tech** | 4/5 | **5/5** | 3/5 |
+| 6 | **2–3 Pi 5 Micro-Cluster (Velocity + RedisBungee + Offloaded Geyser)** | `@pi-ops` | **Proven Tech** | **5/5** | 3/5 | **5/5** |
+| 7 | **Zstd AArch64 NEON SIMD (`zstd 1.5.x/1.6.0`, `-mcpu=cortex-a76`)** | `@architect` | **Proven Tech** | 4/5 | **4/5** | 4/5 |
+| 8 | **F2FS Persistence Partition vs. PCIe NVMe HAT** | `@pi-ops` | **Experimental** | 3/5 | 3/5 | **4/5** |
+| 9 | **Content-Addressed `16×16×16` Section Deduplication (CAS)** | `@delta-engine` | **Experimental** | **5/5** | 3/5 | 4/5 |
+| 10 | **Dynamic Tick-Budget Auctioning per Folia Region** | `@plugin-core` | **Experimental** | **5/5** | 2/5 | **5/5** |
+| 11 | **Server-Side LOD Streaming (`distant-horizons-support`)** | `@architect` | **Experimental** | **5/5** | 3/5 | 3/5 |
+| 12 | **Netty `io_uring` Native Transport on ARM64 Linux 6.x** | `@architect` | **Experimental** | 4/5 | 2/5 | 3/5 |
+| 13 | **PumpkinMC (Rust + WASM + Native Java/Bedrock Server)** | `@architect` | **Moonshot** | **5/5** | 1/5 (parity) | **5/5** |
+
+---
+
+## 3. Deep-Dive Proposals
+
+### A. Proven Tech (Lowest Risk, High Immediate ROI)
+
+1. **Firmware PWM Pre-Ramp Fan Curve (`@pi-ops`)**
+   - Edit `/boot/firmware/config.txt` `dtparam=fan_temp{0..3}` / `speed` so the Pi 5 active fan ramps earlier for sustained server duty (e.g., `55°C → 128`, `62°C → 192`, `68°C → 255`) instead of waiting until `75°C` right before the `80°C` throttle cliff.
+   - **Cost:** Zero CPU overhead. **Pair with:** `ThermalPredictor` on `beta`.
+
+2. **Two-Stage Zstd Compression + ARM64 NEON (`@delta-engine` + `@architect`)**
+   - Anvil `.mca` wastes space with zlib + 4 KB sector padding. Linear/Zstd shrinks Overworlds ~50–70% and The End drastically more.
+   - **Two-stage twist:** Compress at fast `level 3–4` during live writes on Cortex-A76, then recompress asynchronously at `level 19–22` during zero-player idle maintenance—Zstd decompression speed remains nearly flat regardless of compression level.
+   - **ARM64 reality check:** Modern `zstd` (`1.5.x` / `1.6.0`) includes AArch64 NEON optimizations; compiling with `-O3 -mcpu=cortex-a76` improves throughput cleanly. Static trained dictionaries (`16–112 KB`, L2-cache friendly) only add **~5% extra savings** over whole-region Linear/Zstd, so save dicts for tiny standalone chunk payloads/packets rather than region streams.
+
+3. **Velocity-Adaptive Chunk Prefetch & Elytra Throttling (`@plugin-core`)**
+   - Track each gliding player's horizontal velocity inside `entity.getScheduler()`. When firework-boosting, shrink side/rear send distance and prioritize forward-cone `getChunkAtAsync` loads—and gently curb boost if the destination region queue or `ThermalPredictor` hits `PRE_THROTTLE`.
+   - Cuts wasted random microSD reads behind flying players with zero impact on stationary builders.
+
+4. **`PSBD` v2: Palette-Sorted VarInt + Delta-of-Deltas + RLE (`@delta-engine`)**
+   - `PSBD` v1 uses fixed **4-byte** records (`99.68%` savings at 1 block/chunk, `90.91%` at 100 blocks/chunk).
+   - Flattening `(y+64, localZ, localX)` into a monotonic index, delta-encoding with **LEB128 VarInts**, and **RLE**-compressing repeated `paletteId` spans turns a 100-block cobblestone wall from `400 B` down to **`~20–40 B`** (another ~10× shrink!). Keep `PSBD` v1 for random sparse edits and gate v2 behind a header flag bit.
+
+5. **Java 21 Virtual Threads Strictly for Blocking I/O (`@plugin-core`)**
+   - Use `Executors.newVirtualThreadPerTaskExecutor()` for telemetry writes, manifest flushes, database/LuckPerms sync, and webhooks so OS carrier threads remain free for Folia's 4 compute-bound region workers.
+   - **Hard boundary:** Never place CPU/cache-bound Minecraft tick loops on virtual threads.
+
+6. **2–3 Pi 5 Micro-Cluster (`@pi-ops`)**
+   - Front node (or $5 VPS for `play.chez.games` IP privacy) runs **Velocity + Geyser + Floodgate**, routing to dedicated Pi 5 backend nodes (`world_hub`, `survival`, `nether/resource`). Keeps each Pi 5 cool and under 16 GB RAM while scaling horizontally past **100+ combined players**.
+
+---
+
+### B. Experimental Tech (Bench Before Adopting)
+
+7. **F2FS Persistence Partition vs. PCIe NVMe HAT (`@pi-ops`)**
+   - `F2FS` aligns writes around NAND erase blocks for roughly **1.5–2× higher random 4K write IOPS** on A2 microSD cards compared to `ext4`. However, it carries higher abrupt-power-loss risk without a UPS—always pair with `PSDM` CRC32 manifests + off-card backups. When budget permits, a PCIe Gen 2/3 NVMe HAT jumps straight to **~12,000–15,000+ IOPS**.
+
+8. **Content-Addressed `16×16×16` Section Deduplication (`@delta-engine`)**
+   - Hash each non-empty `16×16×16` chunk section (`XXH3-64` / `BLAKE2b-128`) into a tiny append-only content-addressed store (CAS). Identical ocean, sky, bedrock, and deepslate sections deduplicate across the entire world and cache warmly in 16 GB RAM. Best suited for **off-hours backups/archives** initially.
+
+9. **Dynamic Tick-Budget Auctioning per Folia Region (`@plugin-core`)**
+   - Allocate each ticking region a soft microsecond budget instead of throttling the whole server globally when one mob arena spikes. *Blocker:* Folia does not yet expose a stable public per-region MSPT hook.
+
+10. **Server-Side LOD Streaming via `distant-horizons-support` (`@architect`)**
+    - Lets Java clients with the Distant Horizons mod see far horizons at **lower server `view-distance`**, reducing chunk-send bandwidth and keeping the Pi 5 cool while *looking* like a 64-chunk render distance. *Caveat:* Requires client mod (not Bedrock) and pre-generated chunks so LOD building doesn't steal A76 CPU during live play.
+
+11. **Netty `io_uring` Native Transport on ARM64 Linux 6.x (`@architect`)**
+    - Replaces syscall-heavy `epoll`/NIO with kernel shared-memory submission/completion ring buffers. Modern ARM64 Linux 6.x kernels support `io_uring`, though Netty `epoll` (`linux-aarch_64`) remains the safer production default until Folia ships and benchmarks `io_uring` natively.
+
+---
+
+### C. Moonshot Watchlist (Future Paradigms)
+
+12. **PumpkinMC — Rust + WASM + Native Java/Bedrock Server (`@architect`)**
+    - Written from scratch in Rust with native multithreading, **~9.6–12.9 ms cold boot**, **~60–100 MiB idle RAM**, **built-in Java + Bedrock crossplay** (no Geyser layer), and **WASM plugins**.
+    - **Honest verdict:** Extraordinary long-term trajectory for SBCs like the Pi 5, *but* still maturing toward full vanilla gameplay parity and traditional Bukkit/Paper plugin ecosystems. Keep Folia/Paper as the production foundation today while watching PumpkinMC closely for future generations of PiScaleMC.
