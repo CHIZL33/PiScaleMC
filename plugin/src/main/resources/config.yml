@@ -106,3 +106,16 @@ idle-maintenance:
   # When true and Chunky is installed, dispatches `chunky pause` on player join
   # and `chunky continue` once the server is idle past idle-delay-seconds.
   chunky-auto-pause: false
+
+# Folia-safe hub return portal, /hub (/spawn), /back, and /rtp settings.
+hub:
+  enabled: true
+  world: "world_hub"
+  survival-world: "world"
+  nether-portal-returns: true
+  locations-file: "player-locations.json"
+  rtp:
+    min-radius: 150
+    max-radius: 2500
+    cooldown-seconds: 60
+    max-attempts: 12

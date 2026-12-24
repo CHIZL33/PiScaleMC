@@ -101,8 +101,22 @@ Optional: switch profiles live from console or in-game:
 
 ## 5. Connect Java + Bedrock Players
 
-- **Java Edition:** connect to `<pi-ip>:25565` (port-forward TCP `25565` on router only if inviting external players).
+- **Java Edition:** connect to `<pi-ip>:25565` (or `play.chez.games` once DNS is set — see `docs/DOMAIN_SETUP_CHEZ_GAMES.md`).
 - **Bedrock Edition (Phone / Console / Win10):** connect via Geyser to `<pi-ip>:19132` (UDP `19132`). Floodgate lets Bedrock players join without a Java account.
+
+---
+
+## 5b. Lobby Spawn + Return Portal Setup (`world_hub`)
+
+For a polished server hub with arena, crates, and a working RTP / Return Portal, we recommend **Survival Spawn by GamerPlayz183** as your `world_hub` lobby world:
+
+1. **Install the lobby world:** Stop the server (`sudo systemctl stop piscalemc.service`), place the extracted **Survival Spawn** world folder at `/opt/piscalemc/stage/world_hub` (or `/opt/piscalemc/persistent/world_hub` so `sync-stage.sh` restores it cleanly), and set ownership (`sudo chown -R piscalemc:piscalemc /opt/piscalemc/persistent/world_hub`).
+2. **Verify `config.yml` defaults:** In `/opt/piscalemc/plugins/PiScaleMC/config.yml`, confirm:
+   - `hub.enabled: true`
+   - `hub.world: "world_hub"`
+   - `hub.survival-world: "world"`
+   - `hub.nether-portal-returns: true`
+3. **Start & test portals:** Start the server. Players can now use `/hub` (or `/spawn`), `/back`, and `/rtp`. Entering a **Nether Portal** inside `world_hub` automatically returns returning players to their exact last survival coordinates, or safely RTPs first-time players into `world`!
 
 ---
 

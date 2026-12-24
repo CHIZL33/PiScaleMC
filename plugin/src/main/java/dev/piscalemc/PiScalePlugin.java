@@ -5,6 +5,10 @@ import dev.piscalemc.command.PiScaleCommand;
 import dev.piscalemc.config.ProfileManager;
 import dev.piscalemc.entity.EntityOptimizer;
 import dev.piscalemc.governor.TpsGovernor;
+import dev.piscalemc.hub.HubCommands;
+import dev.piscalemc.hub.HubPortalListener;
+import dev.piscalemc.hub.LastLocationStore;
+import dev.piscalemc.hub.SafeRtpService;
 import dev.piscalemc.maintenance.IdleMaintenanceScheduler;
 import dev.piscalemc.scheduler.PlatformScheduler;
 import dev.piscalemc.telemetry.PiTelemetryCollector;
@@ -34,6 +38,9 @@ public final class PiScalePlugin extends JavaPlugin {
     private EntityOptimizer entityOptimizer;
     private PiTelemetryCollector telemetryCollector;
     private IdleMaintenanceScheduler idleMaintenance;
+    private LastLocationStore lastLocationStore;
+    private SafeRtpService rtpService;
+    private HubPortalListener hubPortalListener;
 
     @Override
     public void onEnable() {
@@ -56,8 +63,41 @@ public final class PiScalePlugin extends JavaPlugin {
         );
         this.telemetryCollector = buildTelemetryCollector(config);
 
+        Path locationsFile = getDataFolder().toPath().resolve(
+                config.getString("hub.locations-file", "player-locations.json")
+        );
+        this.lastLocationStore = new LastLocationStore(locationsFile, getLogger());
+        int loadedLocations = this.lastLocationStore.load();
+        this.rtpService = new SafeRtpService(
+                platformScheduler,
+                getLogger(),
+                config.getString("hub.survival-world", "world"),
+                config.getInt("hub.rtp.min-radius", 150),
+                config.getInt("hub.rtp.max-radius", 2500),
+                config.getInt("hub.rtp.cooldown-seconds", 60),
+                config.getInt("hub.rtp.max-attempts", 12)
+        );
+        this.hubPortalListener = new HubPortalListener(
+                lastLocationStore,
+                rtpService,
+                getLogger(),
+                config.getBoolean("hub.enabled", true),
+                config.getString("hub.world", "world_hub"),
+                config.getString("hub.survival-world", "world"),
+                config.getBoolean("hub.nether-portal-returns", true)
+        );
+
         getServer().getPluginManager().registerEvents(entityOptimizer, this);
         getServer().getPluginManager().registerEvents(idleMaintenance, this);
+        getServer().getPluginManager().registerEvents(hubPortalListener, this);
+
+        HubCommands hubCommands = new HubCommands(hubPortalListener, lastLocationStore, rtpService);
+        for (String hubCmdName : new String[]{"hub", "back", "rtp"}) {
+            PluginCommand hubCmd = getCommand(hubCmdName);
+            if (hubCmd != null) {
+                hubCmd.setExecutor(hubCommands);
+            }
+        }
 
         PluginCommand cmd = getCommand("piscalemc");
         if (cmd != null) {
@@ -81,6 +121,8 @@ public final class PiScalePlugin extends JavaPlugin {
 
         getLogger().info("PiScaleMC enabled on " + platformScheduler.getPlatformName()
                 + " | active-profile=" + profileManager.getActiveProfileName()
+                + " | hub=" + (hubPortalListener.isEnabled() ? hubPortalListener.getHubWorldName() : "disabled")
+                + " (savedLocs=" + loadedLocations + ")"
                 + " | " + deltaBridge.getStatusSummary());
     }
 
@@ -107,6 +149,9 @@ public final class PiScalePlugin extends JavaPlugin {
                 getLogger().warning("Failed to flush delta tracker on shutdown: " + t.getMessage());
             }
         }
+        if (lastLocationStore != null) {
+            lastLocationStore.saveIfDirty();
+        }
         if (platformScheduler != null) {
             platformScheduler.cancelAll();
         }
@@ -129,6 +174,23 @@ public final class PiScalePlugin extends JavaPlugin {
             telemetryCollector.stop();
             telemetryCollector = buildTelemetryCollector(config);
             telemetryCollector.start();
+        }
+        if (rtpService != null) {
+            rtpService.updateSettings(
+                    config.getString("hub.survival-world", "world"),
+                    config.getInt("hub.rtp.min-radius", 150),
+                    config.getInt("hub.rtp.max-radius", 2500),
+                    config.getInt("hub.rtp.cooldown-seconds", 60),
+                    config.getInt("hub.rtp.max-attempts", 12)
+            );
+        }
+        if (hubPortalListener != null) {
+            hubPortalListener.updateSettings(
+                    config.getBoolean("hub.enabled", true),
+                    config.getString("hub.world", "world_hub"),
+                    config.getString("hub.survival-world", "world"),
+                    config.getBoolean("hub.nether-portal-returns", true)
+            );
         }
     }
 

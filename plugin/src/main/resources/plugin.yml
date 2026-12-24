@@ -18,8 +18,30 @@ commands:
     usage: /piscalemc <status|profile <vanilla-faithful|extreme>|telemetry|gc|reload|flush>
     aliases: [psmc, piscale]
     permission: piscalemc.admin
+  hub:
+    description: Teleport to the hub spawn (saves your last survival location).
+    usage: /hub
+    aliases: [spawn]
+    permission: piscalemc.hub
+  back:
+    description: Return to your last saved survival location.
+    usage: /back
+    permission: piscalemc.back
+  rtp:
+    description: Safely teleport to a random location in the survival world.
+    usage: /rtp
+    permission: piscalemc.rtp
 
 permissions:
   piscalemc.admin:
     description: Full administrative access to PiScaleMC commands.
     default: op
+  piscalemc.hub:
+    description: Allows players to use /hub and /spawn.
+    default: true
+  piscalemc.back:
+    description: Allows players to use /back to return to survival.
+    default: true
+  piscalemc.rtp:
+    description: Allows players to use /rtp.
+    default: true
