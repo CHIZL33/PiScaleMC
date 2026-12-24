@@ -16,10 +16,16 @@ We already built, security-hardened, tested, and pushed **PiScaleMC v1–v10** t
 - **Profiles:** `vanilla-faithful` (default, safe for farms/redstone) and `extreme` (aggressive scaling for max players), switchable via `/piscalemc profile <name>`.
 
 ### Already Verified (Do Not Rebuild From Scratch)
-- **51/51 automated tests passing:**
-  - `28/28` JUnit 5 tests in `plugin/` (compiled with Temurin JDK 21 + Gradle `8.10.2`)
-  - `15/15` Python tests in `tools/delta-prune/` (incl. real Paper 1.21.4 `pack → prune → restore → SHA-256 NBT verify`, **`1.31%` backup size**, **`98.06%` reclaimable**)
+- **77/77 automated tests passing on `main`:**
+  - `42/42` JUnit 5 tests in `plugin/` (compiled with Temurin JDK 21 + Gradle `8.10.2`, incl. `ThermalPredictorTest`, `BlockDeltaCodecTest` & `BlockDeltaV2CodecTest`)
+  - `27/27` Python tests in `tools/delta-prune/` (incl. `PSDM` v1 real Paper 1.21.4 `pack → prune → restore → SHA-256 NBT verify`, `PSBD` v2 **`0.665 B/block`**, and `bedrock_filter.py` `y=-64` deterministic bedrock exclusion)
   - `8/8` Python tests in `benchmark/` (incl. offline zero-CDN dashboard & API)
+- **Promoted safe extras from `beta` into `main`:**
+  - `deploy/usb-vault-backup.sh` + `deploy/README_USB_VAULT.md` — fail-closed **16 GB USB "Black-Box" Recovery Vault** (rolling delta + config capsules + `SHA256SUMS.txt`; never put swap on USB!)
+  - `deploy/pi5-fan-curve.conf` + `deploy/setup-pi.sh --print-fan-curve` — non-destructive Pi 5 firmware PWM pre-ramp curve (`55°C→128`, `62°C→192`, `68°C→255`)
+  - `ThermalPredictor.java` (OLS °C/s predictive throttle math) & `BlockDeltaV2Codec.java` / `block_delta_v2.py` (`PSBD` v2 `0.665 B/block` byte-for-byte Java ↔ Python parity)
+  - `tools/delta-prune/bedrock_filter.py` (excludes unmodified Overworld `y=-64` / Nether `y=0,127` bedrock in block-delta scans)
+  - Experimental `ElytraVelocityAdvisor` stays isolated on branch `beta` until live Pi 5 testing!
 - **Live integration tested with 0 errors:**
   - Real **Paper 1.21.4 build 232** & real **Folia 1.21.4 build 6**
   - All external download APIs live-verified HTTP 200: PaperMC Fill v3 (`paper`/`folia`), GeyserMC v2 (`Geyser-Spigot`/`Floodgate-Spigot`), Modrinth (`Chunky`), `sparkapi.lucko.me` (`spark`), `metadata.luckperms.net` (`LuckPerms`)
@@ -69,6 +75,9 @@ We already built, security-hardened, tested, and pushed **PiScaleMC v1–v10** t
    - Add **only** the new DNS record(s) for **`play.chez.games`** pointing to the `playit.gg` tunnel address (leave Netlify & Zoho Mail records untouched).
 5. **Optional Lobby Spawn (`world_hub`)**
    - Install a compact 1.21.x spawn map from `docs/SPAWN_MAP_PICKS.md` (recommended: **Survival Spawn by GamerPlayz183**) as `/opt/piscalemc/world_hub` and verify a Nether Portal inside `world_hub` returns players to survival (or `/rtp` on first visit).
+5b. **Optional: 16 GB USB "Black-Box" Recovery Vault & Pre-Ramp Fan Curve**
+   - Print the Pi 5 PWM pre-ramp curve (non-destructive): `bash deploy/setup-pi.sh --print-fan-curve` (see `deploy/pi5-fan-curve.conf`).
+   - Set up your 16 GB USB stick as an off-card backup vault: follow `deploy/README_USB_VAULT.md` and run `bash deploy/usb-vault-backup.sh --usb-mount /mnt/piscalemc-usb --dry-run` (then without `--dry-run` or add a nightly cron). Never put swap on USB (`zram` only!).
 6. **Verify Live Health & Players**
    - Run `vcgencmd get_throttled` (expect `0x0`) and check CPU temp under load.
    - Join **`play.chez.games`** on Java (`:25565`) and Bedrock (`:19132`) and test `/hub`, `/rtp`, `/back`, `/sethome`, `/home`, `/tpa`, `/rules`, `/ping`, and `/piscalemc status`.
