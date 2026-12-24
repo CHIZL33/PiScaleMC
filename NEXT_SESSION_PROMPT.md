@@ -26,8 +26,10 @@ We already built, security-hardened, tested, and pushed **PiScaleMC v1–v10** t
   - `ThermalPredictor.java` (OLS °C/s predictive throttle math) & `BlockDeltaV2Codec.java` / `block_delta_v2.py` (`PSBD` v2 `0.665 B/block` byte-for-byte Java ↔ Python parity)
   - `tools/delta-prune/bedrock_filter.py` (excludes unmodified Overworld `y=-64` / Nether `y=0,127` bedrock in block-delta scans)
   - Experimental `ElytraVelocityAdvisor` stays isolated on branch `beta` until live Pi 5 testing!
-- **Live integration tested with 0 errors:**
+- **Live integration & Mineflayer stress tested with 0 errors:**
   - Real **Paper 1.21.4 build 232** & real **Folia 1.21.4 build 6**
+  - **4 real Mineflayer `4.39.1` waves** on Windows 11 `i7-1165G7` (`-Xms4G -Xmx8G`, `127.0.0.1:25577`): `10/10` (`smp`, `1,830` chunks), `25/25` (`explore`, `6,553` chunks), `25/25` (`extreme explore`, `7,619` chunks), and **`40/40`** (`extreme smp`, `9,396` chunks) — **`25,398` total chunks loaded, `0` disconnects, `0` errors**!
+  - Measured server snapshots: `vanilla-faithful` **`19.77 TPS`** / **`1,378 MB`** (`view=7/sim=5`, `dirty=85`); `extreme` **`19.65 TPS`** / **`2,092 MB`** (`view=6/sim=4`, `dirty=159`), with live governor hysteresis verified (`OPTIMAL -> CRITICAL -> THROTTLED_HEAVY -> THROTTLED_LIGHT -> OPTIMAL`). *(Honest caveat: loopback `i7-1165G7` SSD/IPC is faster than Pi 5 microSD; validate real ARM64 thermals & microSD write rate on the Pi 5 tomorrow.)*
   - All external download APIs live-verified HTTP 200: PaperMC Fill v3 (`paper`/`folia`), GeyserMC v2 (`Geyser-Spigot`/`Floodgate-Spigot`), Modrinth (`Chunky`), `sparkapi.lucko.me` (`spark`), `metadata.luckperms.net` (`LuckPerms`)
 - **Built-in PiScaleMC plugin features (`folia-supported: true`):**
   - TPS/MSPT Governor (hysteresis anti-flap), EntityOptimizer, `HostProfile`, `PiTelemetryCollector` (`127.0.0.1`-only metrics disabled by default), `IdleMaintenanceScheduler` (optional soft `Chunky` pause/resume)

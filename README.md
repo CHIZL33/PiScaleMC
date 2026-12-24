@@ -9,11 +9,26 @@ Open-source performance, crossplay, and microSD-survival suite targeting **25–
 | Check | Result |
 | :--- | :--- |
 | **Java 21 Gradle Build** | `PiScaleMC-0.1.0-SNAPSHOT.jar` built cleanly with Temurin 21 + Gradle 8.10.2 |
-| **Automated Test Suite** | **42/42 PASSED** (19 JUnit 5 + 15 `delta-prune` + 8 `benchmark`) |
+| **Automated Test Suite (`main`)** | **77/77 PASSED** (`42` JUnit 5 + `27` `delta-prune` + `8` `benchmark`) |
 | **Live Paper 1.21.4 (build 232)** | Booted, hooked `DeltaTrackerBootstrap`, live profile switch, flushed `world.psdm`, **0 errors / 0 exceptions** |
 | **Live Folia 1.21.4 (build 6)** | Auto-detected `Platform: Folia`, region-safe scheduling & flush, **0 errors / 0 `UnsupportedOperationException`** |
 | **Real `.mca` Delta Pruning** | `3.55 MB / 3.62 MB` (**98.06% reclaimable**); `world-delta.tar.gz` = **`1.31%`** of raw; **8/8** dirty chunk NBT SHA-256 matched byte-for-byte |
-| **Live Download APIs** | PaperMC Fill v3 (`paper`/`folia`), GeyserMC v2 (`Geyser`/`Floodgate`), Modrinth (`Chunky`), official `sparkapi.lucko.me/download/bukkit` — all HTTP 200 |
+| **Live Download APIs** | PaperMC Fill v3 (`paper`/`folia`), GeyserMC v2 (`Geyser`/`Floodgate`), Modrinth (`Chunky`), `sparkapi.lucko.me`, `metadata.luckperms.net` — all HTTP 200 |
+
+### Real Live Stress-Test Benchmark (Folia 1.21.4 build 6 + Mineflayer `4.39.1`)
+
+Measured on Windows 11 (`i7-1165G7` 4c/8t, `-Xms4G -Xmx8G`, `127.0.0.1:25577`) — **0 disconnects, 0 errors, 0 exceptions**, `25,398` total chunks loaded:
+
+| Wave | Profile | Mode | Peak Online | Disconnects | Chunks Loaded | Avg Ping (`127.0.0.1`) |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+| `bots_10_vf` | `vanilla-faithful` | `smp` (25s) | **10 / 10** | 0 | `1,830` | `0 ms` (37 samples) |
+| `bots_25_vf` | `vanilla-faithful` | `explore` (25s) | **25 / 25** | 0 | `6,553` | `0 ms` (76 samples) |
+| `bots_25_ex` | `extreme` | `explore` (25s) | **25 / 25** | 0 | `7,619` | `0 ms` (86 samples) |
+| `bots_40_ex` | `extreme` | `smp` (25s) | **40 / 40** | 0 | `9,396` | `0 ms` (113 samples) |
+
+- **Server snapshots:** `vanilla-faithful` (`10+25` bots) held **`19.77 TPS`** at **`1,378 / 8,192 MB`** (`16.8%`, `view=7/sim=5`, `dirty=85`); `extreme` (`25+40` bots) held **`19.65 TPS`** at **`2,092 / 8,192 MB`** (`25.5%`, `view=6/sim=4`, `dirty=159`).
+- **Live TPS Governor hysteresis verified:** `OPTIMAL -> CRITICAL (14.20 TPS)` cold boot → `THROTTLED_HEAVY (19.87)` → `THROTTLED_LIGHT (19.77)` → live switch to `extreme` → `OPTIMAL (19.87)`.
+- **Honest hardware caveat:** `127.0.0.1` loopback latency reports `0 ms` integer RTT, and the `i7-1165G7` laptop has faster IPC/SSD than a stock Pi 5 microSD card; real ARM64 thermal and microSD I/O validation happens on the Vilros Pi 5 16GB itself.
 
 ## One-Command Raspberry Pi 5 Install
 
