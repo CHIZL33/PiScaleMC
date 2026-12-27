@@ -71,10 +71,17 @@ jobs:
       - name: Run benchmark unit tests
         run: python3 -m unittest discover -s benchmark -p "test_*.py" -v
 
-      - name: Check deploy shell script syntax
+      - name: Run launcher & hardware protocol unit tests
+        run: python3 -m unittest discover -s launcher -p "test_*.py" -v
+
+      - name: Check deploy & launcher shell script syntax
         run: |
           bash -n deploy/setup-pi.sh
+          bash -n deploy/setup-mac.sh
           bash -n deploy/start.sh
+          bash -n deploy/usb-vault-backup.sh
+          bash -n launcher/launch-piscalemc.sh
+          bash -n launcher/Launch-PiScaleMC.command
 
       - name: Check Mineflayer bot runner syntax
         run: node --check benchmark/bots/load_bots.js
