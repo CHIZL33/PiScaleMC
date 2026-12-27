@@ -22,7 +22,6 @@ ENABLE_FIREWALL=0
 USE_PLAYIT=0
 INSTALL_PLAYIT=0
 WITH_ADDONS=0
-WITH_VOICE=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
@@ -42,7 +41,6 @@ Options:
   --force-spark                 Download spark jar even on Paper 1.21+ (which bundles spark)
   --build-plugin [dir]          Optionally build PiScaleMC plugin via Gradle (default: ../plugin)
   --with-addons                 Download trusted community addons (LuckPerms)
-  --with-voice                  Download Simple Voice Chat (Java-only UDP 24454; Bedrock unsupported)
   --enable-firewall             Configure ufw firewall (limits SSH; opens MC ports unless --use-playit)
   --use-playit                  Pair with --enable-firewall to skip opening inbound MC ports (playit.gg)
   --install-playit              Install official playit.gg agent (implies --use-playit for firewall)
@@ -135,10 +133,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --with-addons)
       WITH_ADDONS=1
-      shift
-      ;;
-    --with-voice)
-      WITH_VOICE=1
       shift
       ;;
     --enable-firewall)
@@ -511,17 +505,6 @@ if [[ "$WITH_ADDONS" -eq 1 ]]; then
     LP_URL="$(curl -fsSL -A "$PAPER_UA" "https://metadata.luckperms.net/data/all" | jq -r '.downloads.bukkit // empty')"
     [[ -n "$LP_URL" ]] || err "Failed to resolve LuckPerms download URL."
     download_file "$LP_URL" "${INSTALL_DIR}/plugins/LuckPerms.jar"
-  fi
-fi
-
-if [[ "$WITH_VOICE" -eq 1 ]]; then
-  log "Downloading Simple Voice Chat (Modrinth API v2; Java-only UDP 24454 — Bedrock unsupported)..."
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    printf '[dry-run] Resolve Modrinth slug=simple-voice-chat loader=%s -> %s/plugins/voicechat-bukkit.jar\n' "$ENGINE" "$INSTALL_DIR"
-  else
-    VOICE_URL="$(resolve_modrinth_url "simple-voice-chat" "$ENGINE")"
-    [[ -n "$VOICE_URL" ]] || err "Failed to resolve Simple Voice Chat download URL from Modrinth."
-    download_file "$VOICE_URL" "${INSTALL_DIR}/plugins/voicechat-bukkit.jar"
   fi
 fi
 

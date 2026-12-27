@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# macOS Double-Click Wrapper for PiScaleMC Universal Launcher
-# Keeps an old MacBook awake via caffeinate while the menu/server runs.
+# macOS Double-Click Wrapper for PiScaleMC All-in-One Control Panel
+# Keeps an old MacBook awake via caffeinate while the panel/server runs.
 # Tip: First time on macOS, right-click -> Open (bypasses Gatekeeper warning).
 
 set -euo pipefail
@@ -11,7 +11,7 @@ LAUNCHER="${SCRIPT_DIR}/launch-piscalemc.sh"
 chmod +x "$LAUNCHER" 2>/dev/null || true
 
 if command -v caffeinate >/dev/null 2>&1; then
-  exec caffeinate -dimsu bash "$LAUNCHER"
+  exec caffeinate -dimsu bash "$LAUNCHER" "$@"
 else
-  exec bash "$LAUNCHER"
+  exec bash "$LAUNCHER" "$@"
 fi
