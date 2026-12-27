@@ -28,8 +28,11 @@ public final class IdleMaintenanceScheduler implements Listener {
     private final DeltaBridge deltaBridge;
     private final Logger logger;
     private volatile boolean chunkyAutoPauseEnabled;
+    private volatile int safeRestartAfterHours;
+    private final long serverStartEpochMs = System.currentTimeMillis();
 
     private final AtomicBoolean idleActive = new AtomicBoolean(false);
+    private final AtomicBoolean restartTriggered = new AtomicBoolean(false);
     private final AtomicLong lastZeroPlayersEpochMs = new AtomicLong(System.currentTimeMillis());
     private final AtomicLong lastPeriodicFlushMs = new AtomicLong(System.currentTimeMillis());
     private final AtomicReference<PlatformScheduler.CancellableTask> taskRef =
@@ -41,7 +44,7 @@ public final class IdleMaintenanceScheduler implements Listener {
             DeltaBridge deltaBridge,
             Logger logger
     ) {
-        this(profileManager, scheduler, deltaBridge, logger, false);
+        this(profileManager, scheduler, deltaBridge, logger, false, 0);
     }
 
     public IdleMaintenanceScheduler(
@@ -51,11 +54,23 @@ public final class IdleMaintenanceScheduler implements Listener {
             Logger logger,
             boolean chunkyAutoPauseEnabled
     ) {
+        this(profileManager, scheduler, deltaBridge, logger, chunkyAutoPauseEnabled, 0);
+    }
+
+    public IdleMaintenanceScheduler(
+            ProfileManager profileManager,
+            PlatformScheduler scheduler,
+            DeltaBridge deltaBridge,
+            Logger logger,
+            boolean chunkyAutoPauseEnabled,
+            int safeRestartAfterHours
+    ) {
         this.profileManager = profileManager;
         this.scheduler = scheduler;
         this.deltaBridge = deltaBridge;
         this.logger = logger;
         this.chunkyAutoPauseEnabled = chunkyAutoPauseEnabled;
+        this.safeRestartAfterHours = Math.max(0, safeRestartAfterHours);
     }
 
     public void setChunkyAutoPauseEnabled(boolean enabled) {
@@ -64,6 +79,29 @@ public final class IdleMaintenanceScheduler implements Listener {
 
     public boolean isChunkyAutoPauseEnabled() {
         return chunkyAutoPauseEnabled;
+    }
+
+    public void setSafeRestartAfterHours(int hours) {
+        this.safeRestartAfterHours = Math.max(0, hours);
+    }
+
+    public int getSafeRestartAfterHours() {
+        return safeRestartAfterHours;
+    }
+
+    /**
+     * Pure helper deciding whether an opt-in safe idle restart should trigger.
+     *
+     * @param uptimeMs       milliseconds since server/plugin started
+     * @param onlinePlayers  current online player count
+     * @param thresholdHours configured {@code idle-maintenance.safe-restart-after-hours} (0 = disabled)
+     */
+    public static boolean shouldSafeRestart(long uptimeMs, int onlinePlayers, int thresholdHours) {
+        if (thresholdHours <= 0 || onlinePlayers > 0 || uptimeMs < 0L) {
+            return false;
+        }
+        long thresholdMs = thresholdHours * 3_600_000L;
+        return uptimeMs >= thresholdMs;
     }
 
     /**
@@ -165,6 +203,15 @@ public final class IdleMaintenanceScheduler implements Listener {
             if (profile.aggressiveGcOnIdle()) {
                 System.gc();
             }
+        }
+
+        if (idleActive.get()
+                && shouldSafeRestart(now - serverStartEpochMs, online, safeRestartAfterHours)
+                && restartTriggered.compareAndSet(false, true)) {
+            logger.info("Safe idle restart triggered (uptime >= " + safeRestartAfterHours
+                    + "h, 0 players online); flushing delta and shutting down cleanly for supervisor restart.");
+            deltaBridge.flush();
+            scheduler.runGlobal(Bukkit::shutdown);
         }
     }
 

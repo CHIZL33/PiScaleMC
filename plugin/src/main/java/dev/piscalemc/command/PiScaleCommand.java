@@ -2,6 +2,7 @@ package dev.piscalemc.command;
 
 import dev.piscalemc.api.DeltaBridge;
 import dev.piscalemc.config.ProfileManager;
+import dev.piscalemc.culprit.ChunkCulpritTracker;
 import dev.piscalemc.entity.EntityOptimizer;
 import dev.piscalemc.governor.TpsGovernor;
 import dev.piscalemc.maintenance.IdleMaintenanceScheduler;
@@ -21,7 +22,7 @@ import java.util.Locale;
 public final class PiScaleCommand implements TabExecutor {
 
     private static final List<String> SUBCOMMANDS =
-            List.of("status", "profile", "telemetry", "gc", "reload", "flush");
+            List.of("status", "top", "profile", "telemetry", "gc", "reload", "flush");
 
     private final ProfileManager profileManager;
     private final PlatformScheduler scheduler;
@@ -30,6 +31,7 @@ public final class PiScaleCommand implements TabExecutor {
     private final PiTelemetryCollector telemetryCollector;
     private final IdleMaintenanceScheduler idleMaintenance;
     private final DeltaBridge deltaBridge;
+    private final ChunkCulpritTracker culpritTracker;
     private final Runnable reloadCallback;
 
     public PiScaleCommand(
@@ -40,6 +42,7 @@ public final class PiScaleCommand implements TabExecutor {
             PiTelemetryCollector telemetryCollector,
             IdleMaintenanceScheduler idleMaintenance,
             DeltaBridge deltaBridge,
+            ChunkCulpritTracker culpritTracker,
             Runnable reloadCallback
     ) {
         this.profileManager = profileManager;
@@ -49,6 +52,7 @@ public final class PiScaleCommand implements TabExecutor {
         this.telemetryCollector = telemetryCollector;
         this.idleMaintenance = idleMaintenance;
         this.deltaBridge = deltaBridge;
+        this.culpritTracker = culpritTracker;
         this.reloadCallback = reloadCallback;
     }
 
@@ -66,13 +70,14 @@ public final class PiScaleCommand implements TabExecutor {
         String sub = args[0].toLowerCase(Locale.ROOT);
         switch (sub) {
             case "status" -> sendStatus(sender);
+            case "top" -> sendTopCulprits(sender);
             case "profile" -> handleProfile(sender, args);
             case "telemetry" -> sendTelemetry(sender);
             case "gc" -> handleGc(sender);
             case "reload" -> handleReload(sender);
             case "flush" -> handleFlush(sender);
             default -> sender.sendMessage(
-                    "[PiScaleMC] Usage: /" + label + " <status|profile <vanilla-faithful|extreme>|telemetry|gc|reload|flush>"
+                    "[PiScaleMC] Usage: /" + label + " <status|top|profile <vanilla-faithful|extreme>|telemetry|gc|reload|flush>"
             );
         }
         return true;
@@ -115,6 +120,22 @@ public final class PiScaleCommand implements TabExecutor {
         sender.sendMessage("IdleMaintenance: " + idleMaintenance.isIdleMaintenanceActive()
                 + " (chunkyAutoPause=" + idleMaintenance.isChunkyAutoPauseEnabled() + ")"
                 + " | " + deltaBridge.getStatusSummary());
+    }
+
+    private void sendTopCulprits(CommandSender sender) {
+        if (culpritTracker == null || !culpritTracker.isEnabled()) {
+            sender.sendMessage("[PiScaleMC] Chunk culprit isolation is disabled in config.yml.");
+            return;
+        }
+        List<ChunkCulpritTracker.ChunkHeat> top = culpritTracker.topCulprits(5);
+        if (top.isEmpty()) {
+            sender.sendMessage("[PiScaleMC] No hot chunks detected — all regions healthy!");
+            return;
+        }
+        sender.sendMessage("=== PiScaleMC Top Lag Culprits ===");
+        for (int i = 0; i < top.size(); i++) {
+            sender.sendMessage((i + 1) + ". " + top.get(i).formatPlainEnglish());
+        }
     }
 
     private void handleProfile(CommandSender sender, String[] args) {

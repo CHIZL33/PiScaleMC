@@ -3,6 +3,7 @@ package dev.piscalemc;
 import dev.piscalemc.api.DeltaBridge;
 import dev.piscalemc.command.PiScaleCommand;
 import dev.piscalemc.config.ProfileManager;
+import dev.piscalemc.culprit.ChunkCulpritTracker;
 import dev.piscalemc.entity.EntityOptimizer;
 import dev.piscalemc.essentials.EssentialsCommands;
 import dev.piscalemc.essentials.HomeStore;
@@ -97,6 +98,7 @@ public final class PiScalePlugin extends JavaPlugin {
 
     private boolean tpsGovernorEnabled;
     private boolean entityOptimizerEnabled;
+    private boolean chunkCulpritIsolationEnabled;
     private boolean idleMaintenanceEnabled;
     private boolean deltaTrackerEnabled;
     private boolean essentialsEnabled;
@@ -107,6 +109,7 @@ public final class PiScalePlugin extends JavaPlugin {
     private PlatformScheduler platformScheduler;
     private DeltaBridge deltaBridge = DeltaBridge.noop();
     private TpsGovernor governor;
+    private ChunkCulpritTracker culpritTracker;
     private EntityOptimizer entityOptimizer;
     private PiTelemetryCollector telemetryCollector;
     private IdleMaintenanceScheduler idleMaintenance;
@@ -125,6 +128,7 @@ public final class PiScalePlugin extends JavaPlugin {
 
         this.tpsGovernorEnabled = config.getBoolean("modules.tps_governor", true);
         this.entityOptimizerEnabled = config.getBoolean("modules.entity_optimizer", true);
+        this.chunkCulpritIsolationEnabled = config.getBoolean("modules.chunk_culprit_isolation", true);
         this.idleMaintenanceEnabled = config.getBoolean("modules.idle_maintenance", true);
         this.deltaTrackerEnabled = config.getBoolean("modules.delta_tracker", true);
         this.essentialsEnabled = config.getBoolean("modules.essentials", true);
@@ -160,13 +164,19 @@ public final class PiScalePlugin extends JavaPlugin {
         }
 
         this.governor = new TpsGovernor(profileManager, platformScheduler, getLogger());
-        this.entityOptimizer = new EntityOptimizer(profileManager);
+        this.culpritTracker = new ChunkCulpritTracker(
+                this.chunkCulpritIsolationEnabled,
+                config.getInt("culprit.hot-entity-threshold", ChunkCulpritTracker.DEFAULT_HOT_ENTITY_THRESHOLD),
+                config.getInt("culprit.villager-weight", ChunkCulpritTracker.DEFAULT_VILLAGER_WEIGHT)
+        );
+        this.entityOptimizer = new EntityOptimizer(profileManager, culpritTracker);
         this.idleMaintenance = new IdleMaintenanceScheduler(
                 profileManager,
                 platformScheduler,
                 deltaBridge,
                 getLogger(),
-                config.getBoolean("idle-maintenance.chunky-auto-pause", false)
+                config.getBoolean("idle-maintenance.chunky-auto-pause", false),
+                config.getInt("idle-maintenance.safe-restart-after-hours", 0)
         );
         this.telemetryCollector = buildTelemetryCollector(config);
 
@@ -268,6 +278,7 @@ public final class PiScalePlugin extends JavaPlugin {
                     telemetryCollector,
                     idleMaintenance,
                     deltaBridge,
+                    culpritTracker,
                     this::reloadPluginConfig
             );
             cmd.setExecutor(handler);
@@ -339,6 +350,16 @@ public final class PiScalePlugin extends JavaPlugin {
         if (idleMaintenance != null) {
             idleMaintenance.setChunkyAutoPauseEnabled(
                     config.getBoolean("idle-maintenance.chunky-auto-pause", false)
+            );
+            idleMaintenance.setSafeRestartAfterHours(
+                    config.getInt("idle-maintenance.safe-restart-after-hours", 0)
+            );
+        }
+        if (culpritTracker != null) {
+            culpritTracker.updateSettings(
+                    config.getBoolean("modules.chunk_culprit_isolation", true),
+                    config.getInt("culprit.hot-entity-threshold", ChunkCulpritTracker.DEFAULT_HOT_ENTITY_THRESHOLD),
+                    config.getInt("culprit.villager-weight", ChunkCulpritTracker.DEFAULT_VILLAGER_WEIGHT)
             );
         }
         if (governor != null) {

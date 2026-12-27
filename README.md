@@ -6,7 +6,14 @@
 
 Open-source performance, crossplay, and flash-survival suite targeting **25–50+ simultaneous Java + Bedrock players** on a **Raspberry Pi 5 16GB** — and cleanly adaptable to any **old MacBook, thrifted Dell OptiPlex/Latitude PC, Linux box, or SBC** with modest cores and slow disk I/O.
 
-> **Pre-built JAR (`v1.0.0`):** Download `PiScaleMC-1.0.0.jar` + `SHA256SUMS.txt` from [GitHub Releases](https://github.com/CHIZL33/PiScaleMC/releases) (automatically verified and downloaded by `launcher/manage_server.py` if no local JAR is present).
+> **Pre-built JAR (`v1.1.0`):** Download `PiScaleMC-1.1.0.jar` + `SHA256SUMS.txt` from [GitHub Releases](https://github.com/CHIZL33/PiScaleMC/releases) (automatically verified and downloaded by `launcher/manage_server.py` if no local JAR is present).
+
+## What's New in `v1.1.0`
+
+- **Per-Chunk "Lag Culprit" Isolation + `/piscalemc top`:** Folia-safe `ChunkCulpritTracker` pins entity/villager/item/redstone heat to the exact offending chunk and throttles spawns/AI *locally* before punishing the whole server (`modules.chunk_culprit_isolation: true`).
+- **Sleep-on-Empty Auto-Hibernate Proxy (`launcher/sleep_proxy.py`):** ~10 MB zero-dependency Python 3 Java TCP proxy that answers Minecraft Server List Pings while the server sleeps and wakes PiScaleMC automatically on player join.
+- **Built-In `playit.gg` Public Tunnel Mode:** Menu `[9]` & `[10]` in `launcher/manage_server.py` detect your OS, guide 1-step `playit` install, and walk through zero-port-forward Java (`TCP 25565`) + Bedrock (`UDP 19132`) tunnels.
+- **Smart Safe Idle Restarts (opt-in):** `idle-maintenance.safe-restart-after-hours` flushes delta state and performs a graceful restart only when `0` players are online.
 
 ---
 
@@ -51,8 +58,8 @@ sudo journalctl -u piscalemc.service -f
 
 | Check | Result |
 | :--- | :--- |
-| **Java 21 Gradle Build** | `PiScaleMC-1.0.0.jar` built cleanly with Temurin 21 + Gradle 8.10.2 |
-| **Automated Test Suite (`main`)** | **92+ PASSED** (JUnit 5 + `delta-prune` + `benchmark` + `launcher`) |
+| **Java 21 Gradle Build** | `PiScaleMC-1.1.0.jar` built cleanly with Temurin 21 + Gradle 8.10.2 |
+| **Automated Test Suite (`main`)** | **104+ PASSED** (JUnit 5 + `delta-prune` + `benchmark` + `launcher`) |
 | **Live Paper 1.21.4 (build 232)** | Booted, hooked `DeltaTrackerBootstrap`, live profile switch, flushed `world.psdm`, **0 errors / 0 exceptions** |
 | **Live Folia 1.21.4 (build 6)** | Auto-detected `Platform: Folia`, region-safe scheduling & flush, **0 errors / 0 `UnsupportedOperationException`** |
 | **Real `.mca` Delta Pruning** | `3.55 MB / 3.62 MB` (**98.06% reclaimable**); `world-delta.tar.gz` = **`1.31%`** of raw; **8/8** dirty chunk NBT SHA-256 matched byte-for-byte |
@@ -85,9 +92,9 @@ Measured on Windows 11 (`i7-1165G7` 4c/8t, `-Xms4G -Xmx8G`, `127.0.0.1:25577`) �
 
 | Path | Description |
 | :--- | :--- |
-| [plugin/](plugin/) | Java 21 **Paper + Folia** plugin (`v1.0.0`, `folia-supported: true`): TPS governor, entity caps, `HostProfile`, modular `config.yml`, EssentialsX/CMI conflict yielding, idle maintenance, telemetry collector, and `PSDM` delta tracker ([plugin/BUILD.md](plugin/BUILD.md)) |
+| [plugin/](plugin/) | Java 21 **Paper + Folia** plugin (`v1.1.0`, `folia-supported: true`): TPS governor, per-chunk lag culprit isolation (`/piscalemc top`), entity caps, `HostProfile`, modular `config.yml`, EssentialsX/CMI conflict yielding, opt-in safe idle restarts, telemetry collector, and `PSDM` delta tracker ([plugin/BUILD.md](plugin/BUILD.md)) |
 | [tools/delta-prune/](tools/delta-prune/) | Zero-dependency Python 3 CLI (`inspect`, `prune`, `pack`, `restore`, `report`, `bench`) matching `DeltaManifestCodec.java` byte-for-byte ([tools/delta-prune/README.md](tools/delta-prune/README.md)) |
-| [launcher/](launcher/) | Cross-platform double-click control panel (`manage_server.py` with GitHub Release SHA-256 auto-download), adaptive CPU×RAM protocol selector (`hardware_protocol.py` v2), toggles, Owners/Admins/Whitelist, and built-in tutorials ([launcher/README.md](launcher/README.md)) |
+| [launcher/](launcher/) | Cross-platform double-click control panel (`manage_server.py` with GitHub Release SHA-256 auto-download, `playit.gg` tunnel mode, `sleep_proxy.py` wake-on-demand hibernate proxy), adaptive CPU×RAM protocol selector (`hardware_protocol.py` v2), toggles, Owners/Admins/Whitelist, and built-in tutorials ([launcher/README.md](launcher/README.md)) |
 | [deploy/](deploy/) | Pi 5 & macOS setup (`setup-pi.sh`, `setup-mac.sh`), cross-platform RAM auto-heap launcher (`start.sh`), `piscalemc.service`, `usb-vault-backup.sh`, `pi5-fan-curve.conf`, Windows helpers, and [deploy/PI5_QUICKSTART.md](deploy/PI5_QUICKSTART.md) |
 | [web/status-widget/](web/status-widget/) | Zero-CDN drop-in server status widget (`index.html`) |
 | [benchmark/](benchmark/) | Zero-dependency benchmark harness (`run_bench.py`, `analyze_results.py`), offline zero-CDN dashboard (`dashboard.html`, `serve_dashboard.py`), and Mineflayer 1–60 bot runner ([benchmark/bots/README.md](benchmark/bots/README.md)) |

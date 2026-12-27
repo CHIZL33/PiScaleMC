@@ -11,6 +11,8 @@ Provides:
   [6] Backups (USB Vault / delta_prune.py)
   [7] Live Telemetry Dashboard (benchmark/serve_dashboard.py)
   [8] Hardware Check (OS, arch, cores, RAM, recommended heap, Java 21)
+  [9] Public Tunnel Mode (playit.gg — Zero Port Forwarding)
+  [10] Sleep-on-Empty Auto-Hibernate Proxy
 """
 
 from __future__ import annotations
@@ -495,6 +497,135 @@ def get_tutorial(key: str) -> Optional[Tuple[str, str]]:
     return TUTORIALS.get(key)
 
 
+def get_playit_tunnel_info(
+    system: Optional[str] = None,
+    which_fn: Any = shutil.which,
+) -> Dict[str, Any]:
+    """Detect OS and playit.gg binary, returning install instructions and 2-tunnel setup."""
+    detected_os = system or platform.system()
+    playit_bin = which_fn("playit")
+
+    if detected_os == "Linux":
+        install_method = "Linux APT keyring"
+        install_cmd = (
+            "curl -SsL https://playit-cloud.github.io/ppa/key.gpg | gpg --dearmor "
+            "| sudo tee /etc/apt/trusted.gpg.d/playit.gpg >/dev/null "
+            "&& echo \"deb [signed-by=/etc/apt/trusted.gpg.d/playit.gpg] "
+            "https://playit-cloud.github.io/ppa/data ./\" "
+            "| sudo tee /etc/apt/sources.list.d/playit-cloud.list "
+            "&& sudo apt update && sudo apt install -y playit"
+        )
+        alt_hint = "Or run: sudo ./deploy/setup-pi.sh --install-playit"
+    elif detected_os == "Darwin":
+        install_method = "macOS Homebrew / download"
+        install_cmd = "brew install playit"
+        alt_hint = "Or download directly from https://playit.gg/download"
+    elif detected_os == "Windows":
+        install_method = "Windows winget / download"
+        install_cmd = "winget install playit.gg"
+        alt_hint = "Or download the installer from https://playit.gg/download"
+    else:
+        install_method = "Direct download"
+        install_cmd = "https://playit.gg/download"
+        alt_hint = "Download the playit agent for your platform."
+
+    return {
+        "os": detected_os,
+        "installed": bool(playit_bin),
+        "playit_bin": playit_bin,
+        "install_method": install_method,
+        "install_cmd": install_cmd,
+        "alt_hint": alt_hint,
+        "tunnels": [
+            {
+                "name": "Minecraft Java",
+                "protocol": "TCP",
+                "port": 25565,
+                "target": "127.0.0.1:25565",
+            },
+            {
+                "name": "Minecraft Bedrock (Geyser)",
+                "protocol": "UDP",
+                "port": 19132,
+                "target": "127.0.0.1:19132",
+            },
+        ],
+    }
+
+
+def format_playit_guide(info: Dict[str, Any]) -> str:
+    """Format a clear, user-friendly playit.gg setup and 2-tunnel guide."""
+    lines = [
+        "\n--- Public Tunnel Mode (playit.gg — Zero Port Forwarding) ---",
+        f"Detected OS: {info['os']} ({info['install_method']})",
+    ]
+    if info["installed"]:
+        lines.append(f"playit binary: FOUND ({info['playit_bin']})")
+    else:
+        lines.extend([
+            "playit binary: NOT FOUND",
+            "1-step install:",
+            f"  {info['install_cmd']}",
+            f"  {info['alt_hint']}",
+        ])
+    lines.extend([
+        "",
+        "2-Tunnel Setup (in playit.gg dashboard after claiming agent):",
+        "  1) Java TCP 25565    -> 127.0.0.1:25565  (Minecraft Java Edition)",
+        "  2) Bedrock UDP 19132 -> 127.0.0.1:19132  (Minecraft Bedrock via Geyser)",
+        "Your home IP stays hidden and no router port forwarding is required.",
+    ])
+    return "\n".join(lines)
+
+
+def _menu_playit_tunnel() -> None:
+    info = get_playit_tunnel_info()
+    print(format_playit_guide(info))
+    if info["installed"] and info["playit_bin"]:
+        launch = _prompt("\nLaunch playit tunnel agent now? (yes/no)", "yes").lower()
+        if launch in ("y", "yes", "true"):
+            subprocess.run([str(info["playit_bin"])])
+
+
+def _menu_sleep_proxy(server_dir: Path) -> None:
+    import sleep_proxy as sp
+
+    _, props = read_properties(server_dir / "server.properties")
+    default_port = props.get("server-port", str(sp.DEFAULT_PORT))
+    default_max = props.get("max-players", str(sp.DEFAULT_MAX_PLAYERS))
+
+    print("\n--- Sleep-on-Empty Auto-Hibernate Proxy ---")
+    port_raw = _prompt("Listen TCP port", default_port)
+    port = int(port_raw) if port_raw.isdigit() else sp.DEFAULT_PORT
+    max_raw = _prompt("Displayed max players", default_max)
+    max_players = int(max_raw) if max_raw.isdigit() else sp.DEFAULT_MAX_PLAYERS
+    motd = _prompt("Sleeping MOTD", sp.DEFAULT_MOTD)
+    dry_run = _prompt("Dry-run only (do not start server on wake)? (yes/no)", "no").lower() in ("y", "yes", "true")
+
+    print(
+        f"\nStarting Sleep Proxy on 0.0.0.0:{port} (~10 MB RAM). "
+        "Server List Pings will show the sleeping MOTD; any Login will wake the server. Press Ctrl+C to cancel."
+    )
+    proxy = sp.SleepProxy(
+        host="0.0.0.0",
+        port=port,
+        motd=motd,
+        max_players=max_players,
+    )
+    try:
+        result = proxy.serve_until_wake()
+    except KeyboardInterrupt:
+        print("\nSleep Proxy stopped by user.")
+        return
+
+    if result.get("woken"):
+        if dry_run:
+            print(f"[Dry-Run] Wake triggered by {result['player']} (proto={result['protocol_version']}).")
+        else:
+            print(f"Wake triggered by {result['player']}! Starting PiScaleMC server...")
+            _start_server(server_dir)
+
+
 def _prompt(label: str, default: str = "") -> str:
     suffix = f" [{default}]" if default else ""
     try:
@@ -691,8 +822,10 @@ def run_interactive(server_dir: Path) -> int:
         print("  [6] Backups (USB Vault / Delta)")
         print("  [7] Live Telemetry Dashboard")
         print("  [8] Hardware Check & Apply Recommended Protocol")
+        print("  [9] Public Tunnel Mode (playit.gg — Zero Port Forwarding)")
+        print("  [10] Sleep-on-Empty Auto-Hibernate Proxy")
         print("  [0] Exit")
-        choice = _prompt("Choose an option [0-8]", "0")
+        choice = _prompt("Choose an option [0-10]", "0")
         if choice == "0":
             print("Bye!")
             return 0
@@ -717,6 +850,10 @@ def run_interactive(server_dir: Path) -> int:
             subprocess.run([sys.executable, str(dash), "--telemetry", str(server_dir / "plugins" / "PiScaleMC" / "telemetry.json"), "--port", "8765"])
         elif choice == "8":
             _print_hw(server_dir)
+        elif choice == "9":
+            _menu_playit_tunnel()
+        elif choice == "10":
+            _menu_sleep_proxy(server_dir)
         else:
             print(f"Invalid option: {choice}")
 

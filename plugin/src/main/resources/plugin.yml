@@ -17,8 +17,8 @@ softdepend:
 
 commands:
   piscalemc:
-    description: Manage PiScaleMC profiles, telemetry, idle maintenance, and delta flushing.
-    usage: /piscalemc <status|profile <vanilla-faithful|extreme>|telemetry|gc|reload|flush>
+    description: Manage PiScaleMC profiles, telemetry, idle maintenance, culprit diagnostics, and delta flushing.
+    usage: /piscalemc <status|top|profile <vanilla-faithful|extreme>|telemetry|gc|reload|flush>
     aliases: [psmc, piscale]
     permission: piscalemc.admin
   hub:

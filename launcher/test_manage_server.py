@@ -119,6 +119,37 @@ class TestManageServer(unittest.TestCase):
         self.assertIn("recommended_heap", info)
         self.assertIn("java_21_ok", info)
 
+    def test_playit_tunnel_detection_and_instructions(self) -> None:
+        # Linux without playit installed -> APT keyring instructions + 2-tunnel setup
+        linux_info = ms.get_playit_tunnel_info(system="Linux", which_fn=lambda _: None)
+        self.assertFalse(linux_info["installed"])
+        self.assertIsNone(linux_info["playit_bin"])
+        self.assertIn("apt", linux_info["install_cmd"].lower())
+        self.assertIn("playit.gpg", linux_info["install_cmd"])
+        linux_guide = ms.format_playit_guide(linux_info)
+        self.assertIn("Java TCP 25565", linux_guide)
+        self.assertIn("Bedrock UDP 19132", linux_guide)
+        self.assertIn("NOT FOUND", linux_guide)
+
+        # macOS with playit installed -> Homebrew/download method + FOUND binary
+        mac_info = ms.get_playit_tunnel_info(system="Darwin", which_fn=lambda _: "/opt/homebrew/bin/playit")
+        self.assertTrue(mac_info["installed"])
+        self.assertEqual(mac_info["playit_bin"], "/opt/homebrew/bin/playit")
+        self.assertIn("brew install playit", mac_info["install_cmd"])
+        mac_guide = ms.format_playit_guide(mac_info)
+        self.assertIn("FOUND (/opt/homebrew/bin/playit)", mac_guide)
+        self.assertIn("Java TCP 25565", mac_guide)
+        self.assertIn("Bedrock UDP 19132", mac_guide)
+
+        # Windows without playit installed -> winget/download instructions
+        win_info = ms.get_playit_tunnel_info(system="Windows", which_fn=lambda _: None)
+        self.assertFalse(win_info["installed"])
+        self.assertIn("winget install playit.gg", win_info["install_cmd"])
+        self.assertIn("playit.gg/download", win_info["alt_hint"])
+        self.assertEqual(len(win_info["tunnels"]), 2)
+        self.assertEqual(win_info["tunnels"][0]["port"], 25565)
+        self.assertEqual(win_info["tunnels"][1]["port"], 19132)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,12 +12,18 @@ active-profile: vanilla-faithful
 modules:
   tps_governor: true
   entity_optimizer: true
+  chunk_culprit_isolation: true
   idle_maintenance: true
   delta_tracker: true
   essentials: true
   hub: true
   # Experimental beta classes (dev.piscalemc.beta.*) stay strictly OFF unless enabled.
   beta_experiments: false
+
+# Per-chunk "Lag Culprit" isolation (/piscalemc top)
+culprit:
+  hot-entity-threshold: 60
+  villager-weight: 2
 
 # Profiles define scaling aggression vs. vanilla mechanics fidelity.
 profiles:
@@ -117,6 +123,10 @@ idle-maintenance:
   # When true and Chunky is installed, dispatches `chunky pause` on player join
   # and `chunky continue` once the server is idle past idle-delay-seconds.
   chunky-auto-pause: false
+  # Opt-in safe idle restart: when > 0 and server uptime >= hours AND 0 players
+  # are online past idle-delay-seconds, flushes delta and runs clean shutdown
+  # so systemd/launcher restarts with fresh RAM (0 = disabled).
+  safe-restart-after-hours: 0
 
 # Folia-safe hub return portal, /hub (/spawn), /back, and /rtp settings.
 hub:
