@@ -514,15 +514,27 @@ def _start_server(server_dir: Path) -> None:
 
 
 def _print_hw(server_dir: Path) -> None:
+    import hardware_protocol as hp
+
     info = get_hardware_info(server_dir)
-    print("\n--- Hardware Check ---")
+    proto = hp.detect_and_select()
+    print("\n--- Hardware Check & Recommended Protocol ---")
     print(f"OS:               {info['os']} {info['release']} ({info['arch']})")
     print(f"CPU cores:        {info['cpu_cores']}")
     print(f"Total RAM:        {info['ram_mb']} MB")
-    print(f"Recommended heap: {info['recommended_heap']} (GC: {info['recommended_gc']})")
     print(f"Java:             {info['java_banner'] or 'NOT FOUND (install OpenJDK 21)'}")
     print(f"Python:           {info['python_version']}")
     print(f"Server dir:       {info['server_dir']}")
+    print(f"\nRecommended:      {proto['name']}")
+    print(f"  Engine/Profile: {proto['engine']} / {proto['profile']} | GC: {proto['gc']} | Heap: {proto['heap_gb']}G")
+    print(f"  Distances:      view={proto['view_distance']} sim={proto['simulation_distance']} | Max Players: {proto['max_players']}")
+    print(f"  Redstone hint:  {proto['redstone_hint']}")
+    for r in proto["reasons"]:
+        print(f"  - {r}")
+    apply_ans = _prompt("\nApply view/sim/max-players to server.properties now? (yes/no)", "no").lower()
+    if apply_ans in ("y", "yes", "true"):
+        hp.apply_protocol_to_properties(server_dir, proto)
+        print(f"Applied {proto['name']} settings to {server_dir / 'server.properties'}.")
 
 
 def run_interactive(server_dir: Path) -> int:
@@ -538,7 +550,7 @@ def run_interactive(server_dir: Path) -> int:
         print("  [5] Built-in Tutorials & Guides")
         print("  [6] Backups (USB Vault / Delta)")
         print("  [7] Live Telemetry Dashboard")
-        print("  [8] Hardware Check")
+        print("  [8] Hardware Check & Apply Recommended Protocol")
         print("  [0] Exit")
         choice = _prompt("Choose an option [0-8]", "0")
         if choice == "0":
