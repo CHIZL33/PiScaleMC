@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# PiScaleMC Hardware-Aware JVM Launcher for Raspberry Pi 5 16GB (and older PCs/SBCs)
-# Supports tuned G1GC (default on 4-core ARM64 / <=16GB RAM per ARCHITECTURE.md)
+# PiScaleMC Hardware-Aware JVM Launcher (Pi 5 16GB, Linux PCs, & macOS Intel/Apple Silicon)
+# Supports tuned G1GC (default for 4-core / thrifted hardware per ARCHITECTURE.md)
 # and optional Generational ZGC (Java 21-23 `-XX:+ZGenerational`, Java 24+ default).
 
 set -euo pipefail
@@ -88,15 +88,30 @@ case "$GC_MODE" in
   *) printf '[piscalemc-start][ERROR] Invalid --gc: %s\n' "$GC_MODE" >&2; exit 1 ;;
 esac
 
-# Detect hardware capabilities
+# Detect hardware capabilities (cross-platform: macOS + Linux)
+OS_NAME="$(uname -s)"
 ARCH="$(uname -m)"
-CORES="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+if [[ "$OS_NAME" == "Darwin" ]]; then
+  CORES="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+else
+  CORES="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+fi
 
 MEM_MB=16384
-if [[ -r /proc/meminfo ]]; then
+if [[ "$OS_NAME" == "Darwin" ]] && command -v sysctl >/dev/null 2>&1; then
+  MEM_BYTES="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
+  if [[ "$MEM_BYTES" =~ ^[0-9]+$ && "$MEM_BYTES" -gt 0 ]]; then
+    MEM_MB=$(( MEM_BYTES / 1024 / 1024 ))
+  fi
+elif [[ -r /proc/meminfo ]]; then
   MEM_KB="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
   if [[ -n "$MEM_KB" && "$MEM_KB" -gt 0 ]]; then
     MEM_MB=$(( MEM_KB / 1024 ))
+  fi
+elif command -v free >/dev/null 2>&1; then
+  FREE_MB="$(free -m | awk '/^Mem:/ {print $2}' || echo 0)"
+  if [[ "$FREE_MB" =~ ^[0-9]+$ && "$FREE_MB" -gt 0 ]]; then
+    MEM_MB="$FREE_MB"
   fi
 fi
 MEM_GB=$(( (MEM_MB + 512) / 1024 ))
@@ -148,25 +163,32 @@ if [[ "$GC_MODE" == "auto" ]]; then
   GC_MODE="g1gc"
 fi
 
-# Auto-size JVM heap safely leaving headroom for OS page cache + tmpfs + Geyser native buffers
+# Auto-size JVM heap safely for any thrifted PC / Mac / Pi 5 (leaves OS + page cache headroom)
 if [[ "$HEAP_SIZE" == "auto" ]]; then
-  if [[ "$MEM_MB" -ge 14336 ]]; then
-    # 16GB Pi 5 target:
+  if [[ "$MEM_MB" -ge 18944 ]]; then
+    # >18 GB RAM
+    HEAP_SIZE="12G"
+  elif [[ "$MEM_MB" -ge 12800 ]]; then
+    # 13-18 GB RAM (Pi 5 16GB / 16GB OptiPlex / 16GB MacBook):
     # - With 3G tmpfs + ~2-3G OS/Geyser/page cache -> 10G heap
-    # - Without tmpfs -> 11G heap (leaves ~5G for OS/page cache/Geyser)
+    # - Without tmpfs -> 11G heap
     if [[ "$TMPFS_ACTIVE" -eq 1 ]]; then
       HEAP_SIZE="10G"
     else
       HEAP_SIZE="11G"
     fi
-  elif [[ "$MEM_MB" -ge 11264 ]]; then
-    HEAP_SIZE="8G"
-  elif [[ "$MEM_MB" -ge 7168 ]]; then
+  elif [[ "$MEM_MB" -ge 8704 ]]; then
+    # 9-12 GB RAM
+    HEAP_SIZE="7G"
+  elif [[ "$MEM_MB" -ge 6656 ]]; then
+    # 7-8 GB RAM
     HEAP_SIZE="5G"
-  elif [[ "$MEM_MB" -ge 3584 ]]; then
-    HEAP_SIZE="2560M"
+  elif [[ "$MEM_MB" -ge 4608 ]]; then
+    # 5-6 GB RAM
+    HEAP_SIZE="3G"
   else
-    HEAP_SIZE="1536M"
+    # <=4 GB RAM (thrifted 4GB OptiPlex / old MacBook Air)
+    HEAP_SIZE="2G"
   fi
 fi
 
