@@ -11,6 +11,9 @@ softdepend:
   - floodgate
   - Chunky
   - spark
+  - Essentials
+  - EssentialsX
+  - CMI
 
 commands:
   piscalemc:

@@ -23,6 +23,10 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Main entrypoint for PiScaleMC (Paper + Folia 1.21.x).
@@ -34,6 +38,70 @@ import java.nio.file.Path;
 public final class PiScalePlugin extends JavaPlugin {
 
     private static final String DELTA_BOOTSTRAP_CLASS = "dev.piscalemc.delta.DeltaTrackerBootstrap";
+    private static final List<String> CONFLICTING_ESSENTIALS_PLUGINS = List.of("Essentials", "EssentialsX", "CMI");
+
+    /**
+     * Pure helper returning the first enabled conflicting essentials plugin
+     * ({@code Essentials}, {@code EssentialsX}, or {@code CMI}), or {@code null}.
+     */
+    public static String detectConflictingEssentialsPlugin(Set<String> enabledPluginNames) {
+        if (enabledPluginNames == null || enabledPluginNames.isEmpty()) {
+            return null;
+        }
+        for (String name : enabledPluginNames) {
+            if (name == null) {
+                continue;
+            }
+            String lower = name.trim().toLowerCase(Locale.ROOT);
+            for (String conflict : CONFLICTING_ESSENTIALS_PLUGINS) {
+                if (lower.equals(conflict.toLowerCase(Locale.ROOT))) {
+                    return name;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Pure helper deciding which PiScaleMC player commands to register when
+     * respecting {@code modules.essentials}, {@code modules.hub}, and any
+     * conflicting EssentialsX/CMI plugin.
+     */
+    public static List<String> resolveCommandsToRegister(
+            boolean essentialsModuleEnabled,
+            boolean hubModuleEnabled,
+            String conflictingPlugin
+    ) {
+        boolean yieldConflicts = conflictingPlugin != null;
+        java.util.ArrayList<String> cmds = new java.util.ArrayList<>();
+        if (hubModuleEnabled) {
+            cmds.add("hub");
+            if (!yieldConflicts) {
+                cmds.add("back");
+                cmds.add("rtp");
+            }
+        }
+        if (essentialsModuleEnabled && !yieldConflicts) {
+            cmds.addAll(List.of("sethome", "home", "delhome", "homes", "tpa", "tpaccept", "tpdeny", "rules", "ping"));
+        }
+        return cmds;
+    }
+
+    /**
+     * Guard ensuring {@code dev.piscalemc.beta.*} stays strictly disabled
+     * unless {@code modules.beta_experiments: true} is explicitly configured.
+     */
+    public static boolean isBetaExperimentsAllowed(boolean configuredFlag) {
+        return configuredFlag;
+    }
+
+    private boolean tpsGovernorEnabled;
+    private boolean entityOptimizerEnabled;
+    private boolean idleMaintenanceEnabled;
+    private boolean deltaTrackerEnabled;
+    private boolean essentialsEnabled;
+    private boolean hubEnabled;
+    private boolean betaExperimentsEnabled;
 
     private ProfileManager profileManager;
     private PlatformScheduler platformScheduler;
@@ -55,11 +123,42 @@ public final class PiScalePlugin extends JavaPlugin {
         saveDefaultConfig();
         FileConfiguration config = getConfig();
 
+        this.tpsGovernorEnabled = config.getBoolean("modules.tps_governor", true);
+        this.entityOptimizerEnabled = config.getBoolean("modules.entity_optimizer", true);
+        this.idleMaintenanceEnabled = config.getBoolean("modules.idle_maintenance", true);
+        this.deltaTrackerEnabled = config.getBoolean("modules.delta_tracker", true);
+        this.essentialsEnabled = config.getBoolean("modules.essentials", true);
+        this.hubEnabled = config.getBoolean("modules.hub", true);
+        this.betaExperimentsEnabled = isBetaExperimentsAllowed(config.getBoolean("modules.beta_experiments", false));
+
+        if (this.betaExperimentsEnabled) {
+            getLogger().info("Experimental beta module flag (modules.beta_experiments) is ENABLED.");
+        }
+
+        Set<String> enabledPlugins = new LinkedHashSet<>();
+        for (Plugin p : getServer().getPluginManager().getPlugins()) {
+            if (p != null && p.isEnabled()) {
+                enabledPlugins.add(p.getName());
+            }
+        }
+        String conflict = detectConflictingEssentialsPlugin(enabledPlugins);
+        if (conflict != null) {
+            getLogger().warning("Detected " + conflict
+                    + " — yielding /home, /tpa, /rtp, and /back commands to avoid collisions.");
+        }
+        List<String> registerCmds = resolveCommandsToRegister(this.essentialsEnabled, this.hubEnabled, conflict);
+
         this.platformScheduler = new PlatformScheduler(this);
         this.profileManager = new ProfileManager();
         this.profileManager.loadFromBukkitConfig(config);
 
-        this.deltaBridge = initializeOptionalDeltaModule(config);
+        this.deltaBridge = this.deltaTrackerEnabled
+                ? initializeOptionalDeltaModule(config)
+                : DeltaBridge.noop();
+        if (!this.deltaTrackerEnabled) {
+            getLogger().info("Module 'delta_tracker' disabled by config.");
+        }
+
         this.governor = new TpsGovernor(profileManager, platformScheduler, getLogger());
         this.entityOptimizer = new EntityOptimizer(profileManager);
         this.idleMaintenance = new IdleMaintenanceScheduler(
@@ -75,7 +174,7 @@ public final class PiScalePlugin extends JavaPlugin {
                 config.getString("hub.locations-file", "player-locations.json")
         );
         this.lastLocationStore = new LastLocationStore(locationsFile, getLogger());
-        int loadedLocations = this.lastLocationStore.load();
+        int loadedLocations = this.hubEnabled ? this.lastLocationStore.load() : 0;
         this.rtpService = new SafeRtpService(
                 platformScheduler,
                 getLogger(),
@@ -89,18 +188,33 @@ public final class PiScalePlugin extends JavaPlugin {
                 lastLocationStore,
                 rtpService,
                 getLogger(),
-                config.getBoolean("hub.enabled", true),
+                this.hubEnabled && config.getBoolean("hub.enabled", true),
                 config.getString("hub.world", "world_hub"),
                 config.getString("hub.survival-world", "world"),
                 config.getBoolean("hub.nether-portal-returns", true)
         );
 
-        getServer().getPluginManager().registerEvents(entityOptimizer, this);
-        getServer().getPluginManager().registerEvents(idleMaintenance, this);
-        getServer().getPluginManager().registerEvents(hubPortalListener, this);
+        if (this.entityOptimizerEnabled) {
+            getServer().getPluginManager().registerEvents(entityOptimizer, this);
+        } else {
+            getLogger().info("Module 'entity_optimizer' disabled by config.");
+        }
+        if (this.idleMaintenanceEnabled) {
+            getServer().getPluginManager().registerEvents(idleMaintenance, this);
+        } else {
+            getLogger().info("Module 'idle_maintenance' disabled by config.");
+        }
+        if (this.hubEnabled) {
+            getServer().getPluginManager().registerEvents(hubPortalListener, this);
+        } else {
+            getLogger().info("Module 'hub' disabled by config.");
+        }
 
         HubCommands hubCommands = new HubCommands(hubPortalListener, lastLocationStore, rtpService);
         for (String hubCmdName : new String[]{"hub", "back", "rtp"}) {
+            if (!registerCmds.contains(hubCmdName)) {
+                continue;
+            }
             PluginCommand hubCmd = getCommand(hubCmdName);
             if (hubCmd != null) {
                 hubCmd.setExecutor(hubCommands);
@@ -111,9 +225,9 @@ public final class PiScalePlugin extends JavaPlugin {
                 config.getString("essentials.homes-file", "homes.json")
         );
         this.homeStore = new HomeStore(homesFile, config.getInt("essentials.max-homes", 3), getLogger());
-        int loadedHomes = this.homeStore.load();
+        int loadedHomes = (this.essentialsEnabled && conflict == null) ? this.homeStore.load() : 0;
         this.tpaManager = new TpaManager(config.getInt("essentials.tpa-expire-seconds", 60));
-        String serverName = config.getString("essentials.server-name", "play.chez.games");
+        String serverName = config.getString("essentials.server-name", "play.example.com");
         this.essentialsCommands = new EssentialsCommands(
                 homeStore,
                 tpaManager,
@@ -129,8 +243,15 @@ public final class PiScalePlugin extends JavaPlugin {
                 config.getBoolean("essentials.styled-join-quit", true),
                 config.getBoolean("essentials.tablist-enabled", true)
         );
-        getServer().getPluginManager().registerEvents(serverPolishListener, this);
+        if (this.essentialsEnabled) {
+            getServer().getPluginManager().registerEvents(serverPolishListener, this);
+        } else {
+            getLogger().info("Module 'essentials' disabled by config.");
+        }
         for (String essCmdName : new String[]{"sethome", "home", "delhome", "homes", "tpa", "tpaccept", "tpdeny", "rules", "ping"}) {
+            if (!registerCmds.contains(essCmdName)) {
+                continue;
+            }
             PluginCommand essCmd = getCommand(essCmdName);
             if (essCmd != null) {
                 essCmd.setExecutor(essentialsCommands);
@@ -153,10 +274,18 @@ public final class PiScalePlugin extends JavaPlugin {
             cmd.setTabCompleter(handler);
         }
 
-        governor.start();
-        idleMaintenance.start();
+        if (this.tpsGovernorEnabled) {
+            governor.start();
+        } else {
+            getLogger().info("Module 'tps_governor' disabled by config.");
+        }
+        if (this.idleMaintenanceEnabled) {
+            idleMaintenance.start();
+        }
         telemetryCollector.start();
-        serverPolishListener.start();
+        if (this.essentialsEnabled) {
+            serverPolishListener.start();
+        }
 
         getLogger().info("PiScaleMC enabled on " + platformScheduler.getPlatformName()
                 + " | active-profile=" + profileManager.getActiveProfileName()
@@ -243,7 +372,7 @@ public final class PiScalePlugin extends JavaPlugin {
         if (tpaManager != null) {
             tpaManager.setExpireSeconds(config.getInt("essentials.tpa-expire-seconds", 60));
         }
-        String serverName = config.getString("essentials.server-name", "play.chez.games");
+        String serverName = config.getString("essentials.server-name", "play.example.com");
         if (essentialsCommands != null) {
             essentialsCommands.updateSettings(serverName, config.getStringList("essentials.rules"));
         }

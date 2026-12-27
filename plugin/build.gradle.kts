@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "dev.piscalemc"
-version = "0.1.0"
+version = "1.0.0"
 description = "Paper + Folia performance governor, Pi 5 telemetry, and delta-chunk scaling suite."
 
 java {

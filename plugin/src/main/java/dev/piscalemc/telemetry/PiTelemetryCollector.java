@@ -137,6 +137,8 @@ public final class PiTelemetryCollector {
     private final AtomicReference<Snapshot> lastSnapshot = new AtomicReference<>();
     private final AtomicReference<PlatformScheduler.CancellableTask> taskRef =
             new AtomicReference<>(PlatformScheduler.CancellableTask.NOOP);
+    private final java.util.concurrent.atomic.AtomicBoolean loggedMode =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile HostProfile cachedHostProfile;
     private volatile HttpServer httpServer;
 
@@ -175,11 +177,35 @@ public final class PiTelemetryCollector {
         this.httpPort = httpPort <= 0 ? 9108 : httpPort;
     }
 
+    /**
+     * Classifies the telemetry backend mode cleanly for logs without throwing
+     * or spamming warnings on non-Pi / non-Linux hosts.
+     */
+    public static String describeTelemetryMode(String osName, boolean hasThermalFile, boolean hasVcgencmd) {
+        String os = osName == null ? "" : osName.toLowerCase(Locale.ROOT);
+        if (!os.contains("linux")) {
+            return "jvm-fallback (" + (osName == null || osName.isBlank() ? "unknown" : osName) + ")";
+        }
+        if (hasThermalFile && hasVcgencmd) {
+            return "pi5-full (thermal+vcgencmd)";
+        }
+        if (hasThermalFile) {
+            return "linux-generic (thermal_zone0)";
+        }
+        return "linux-fallback (no thermal sensor)";
+    }
+
     public void start() {
         stop();
         if (!enabled) {
             logger.info("PiTelemetryCollector is disabled.");
             return;
+        }
+        if (loggedMode.compareAndSet(false, true)) {
+            boolean hasThermal = Files.isReadable(THERMAL_PATH);
+            boolean hasVcgencmd = checkVcgencmd && Files.isExecutable(Path.of("/usr/bin/vcgencmd"));
+            String mode = describeTelemetryMode(System.getProperty("os.name", "unknown"), hasThermal, hasVcgencmd);
+            logger.info("Telemetry mode: " + mode + " (interval=" + intervalSeconds + "s).");
         }
         PlatformScheduler.CancellableTask task = scheduler.runAsyncAtFixedRate(
                 this::collectAndWrite,

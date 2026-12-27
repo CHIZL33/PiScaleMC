@@ -3,7 +3,6 @@ name: PiScaleMC CI
 on:
   push:
     branches: [ main, master ]
-    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
@@ -88,23 +87,3 @@ jobs:
 
       - name: Dry-run bot runner CLI
         run: node benchmark/bots/load_bots.js --count 30 --mode explore --dry-run
-
-  release:
-    name: Attach JAR to GitHub Release
-    needs: [ build-plugin, verify-python-and-scripts ]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download built JAR artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: PiScaleMC-jar
-          path: dist/
-
-      - name: Create/update GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/PiScaleMC-*.jar
-          generate_release_notes: true

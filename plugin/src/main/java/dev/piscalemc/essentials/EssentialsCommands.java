@@ -19,7 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Lightweight, Folia-safe player commands for {@code play.chez.games}:
+ * Lightweight, Folia-safe player commands:
  * {@code /sethome}, {@code /home}, {@code /delhome}, {@code /homes},
  * {@code /tpa}, {@code /tpaccept}, {@code /tpdeny}, {@code /rules}, {@code /ping}.
  */
@@ -50,7 +50,7 @@ public final class EssentialsCommands implements CommandExecutor {
     }
 
     public void updateSettings(String serverName, List<String> rules) {
-        this.serverName = (serverName == null || serverName.isBlank()) ? "play.chez.games" : serverName.trim();
+        this.serverName = (serverName == null || serverName.isBlank()) ? "play.example.com" : serverName.trim();
         this.rules = (rules == null || rules.isEmpty())
                 ? List.of(
                         "Be respectful to everyone.",

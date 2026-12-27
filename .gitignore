@@ -10,7 +10,10 @@ plugin/.gradle/
 build/
 .gradle/
 *.jar
+!**/gradle-wrapper.jar
 *.class
+plugins-prebuilt/
+NEXT_SESSION_PROMPT.md
 
 # Python bytecode & virtualenvs
 __pycache__/

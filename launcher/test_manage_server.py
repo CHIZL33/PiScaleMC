@@ -79,6 +79,33 @@ class TestManageServer(unittest.TestCase):
         self.assertEqual(ms.recommended_heap(16384), "11G")
         self.assertEqual(ms.recommended_heap(32768), "12G")
 
+    def test_verify_sha256_and_local_jar_priority(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            jar = root / "PiScaleMC-1.0.0.jar"
+            jar.write_bytes(b"PK\x03\x04fakejarbytes")
+            import hashlib
+            digest = hashlib.sha256(jar.read_bytes()).hexdigest()
+            self.assertTrue(ms.verify_sha256_file(jar, f"{digest}  PiScaleMC-1.0.0.jar\n"))
+            self.assertFalse(ms.verify_sha256_file(jar, f"{'0' * 64}  PiScaleMC-1.0.0.jar\n"))
+
+            res = ms.download_latest_release_jar(root / "out", search_roots=[root])
+            self.assertEqual(res["status"], "local")
+            self.assertEqual(res["jar_path"], str(jar))
+
+    def test_download_offline_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "empty"
+            empty.mkdir()
+            res = ms.download_latest_release_jar(
+                Path(tmp) / "out",
+                search_roots=[empty],
+                api_url="http://127.0.0.1:1/unreachable",
+                timeout=1,
+            )
+            self.assertEqual(res["status"], "offline_fallback")
+            self.assertIsNone(res["jar_path"])
+
     def test_cli_hardware_check_json(self) -> None:
         proc = subprocess.run(
             [sys.executable, str(LAUNCHER_DIR / "manage_server.py"), "--hardware-check"],

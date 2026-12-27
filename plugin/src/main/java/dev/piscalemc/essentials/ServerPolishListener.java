@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Lightweight, Folia-safe server polish for {@code play.chez.games}:
+ * Lightweight, Folia-safe server polish:
  * styled join/quit messages, first-join welcome banner, and clean Adventure
  * tablist header/footer displaying online count and live TPS.
  */
@@ -48,7 +48,7 @@ public final class ServerPolishListener implements Listener {
     }
 
     public void updateSettings(String serverName, boolean styledJoinQuit, boolean tablistEnabled) {
-        this.serverName = (serverName == null || serverName.isBlank()) ? "play.chez.games" : serverName.trim();
+        this.serverName = (serverName == null || serverName.isBlank()) ? "play.example.com" : serverName.trim();
         this.styledJoinQuit = styledJoinQuit;
         this.tablistEnabled = tablistEnabled;
     }

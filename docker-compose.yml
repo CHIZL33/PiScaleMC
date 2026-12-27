@@ -1,0 +1,43 @@
+# PiScaleMC Sandboxed Docker Test Server (Paper + Geyser + Floodgate)
+# Does NOT touch host systemd, CPU governor, tmpfs fstab, or Pi fan curves.
+#
+# Quick start:
+#   1. Place your built PiScaleMC-*.jar in ./plugins-prebuilt/ (ignored by git)
+#   2. Review Mojang EULA (https://aka.ms/MinecraftEULA) — EULA: "TRUE" below accepts it
+#   3. Run: docker compose up -d
+#   4. Logs: docker compose logs -f
+
+services:
+  piscalemc:
+    image: itzg/minecraft-server:java21
+    container_name: piscalemc-sandbox
+    restart: unless-stopped
+    ports:
+      - "25565:25565/tcp"   # Java Edition
+      - "19132:19132/udp"   # Bedrock Edition (Geyser)
+    environment:
+      EULA: "FALSE"         # Change to "TRUE" after reading https://aka.ms/MinecraftEULA
+      TYPE: "PAPER"         # Or "FOLIA" for regionized multithreading
+      VERSION: "1.21.4"
+      MEMORY: "4G"          # Safe default for sandbox tests; raise to 8G-10G on 16GB hosts
+      USE_AIKAR_FLAGS: "true"
+      ONLINE_MODE: "true"
+      ENABLE_RCON: "false"
+      ENABLE_QUERY: "false"
+      MAX_PLAYERS: "35"
+      VIEW_DISTANCE: "8"
+      SIMULATION_DISTANCE: "5"
+      MOTD: "PiScaleMC Sandbox | Java + Bedrock"
+      # Automatically install Geyser + Floodgate from official URLs
+      PLUGINS: |
+        https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot
+        https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest/downloads/spigot
+    volumes:
+      - piscalemc-data:/data
+      # Mount local built PiScaleMC JAR(s) if present in ./plugins-prebuilt/
+      - ./plugins-prebuilt:/plugins:ro
+    stdin_open: true
+    tty: true
+
+volumes:
+  piscalemc-data:

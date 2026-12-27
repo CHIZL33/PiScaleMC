@@ -8,6 +8,17 @@
 # Switch at runtime with: /piscalemc profile <vanilla-faithful|extreme>
 active-profile: vanilla-faithful
 
+# Explicit module toggles (restart required after toggling listeners/commands).
+modules:
+  tps_governor: true
+  entity_optimizer: true
+  idle_maintenance: true
+  delta_tracker: true
+  essentials: true
+  hub: true
+  # Experimental beta classes (dev.piscalemc.beta.*) stay strictly OFF unless enabled.
+  beta_experiments: false
+
 # Profiles define scaling aggression vs. vanilla mechanics fidelity.
 profiles:
   # Default profile: safe for redstone, iron/mob farms, villagers, and SMP survival.
@@ -120,9 +131,9 @@ hub:
     cooldown-seconds: 60
     max-attempts: 12
 
-# Lightweight Folia-safe server essentials for play.chez.games.
+# Lightweight Folia-safe server essentials.
 essentials:
-  server-name: "play.chez.games"
+  server-name: "play.example.com"
   homes-file: "homes.json"
   max-homes: 3
   tpa-expire-seconds: 60
@@ -132,4 +143,4 @@ essentials:
     - "Be respectful to everyone."
     - "No griefing, stealing, or cheating."
     - "No lag machines or abusive chunk loaders."
-    - "Have fun on play.chez.games!"
+    - "Have fun and build something awesome!"

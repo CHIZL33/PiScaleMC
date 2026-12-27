@@ -26,6 +26,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -246,6 +248,144 @@ def remove_whitelist_entry(wl_path: Path, username: str) -> Tuple[List[Dict[str,
     if removed:
         _save_json_list(wl_path, kept)
     return kept, removed
+
+
+GITHUB_REPO = "CHIZL33/PiScaleMC"
+RELEASE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+
+
+def verify_sha256_file(file_path: Path, sums_text: str) -> bool:
+    """Return True if file_path's SHA-256 matches its entry in a SHA256SUMS.txt string."""
+    target_name = file_path.name
+    expected: Optional[str] = None
+    for line in sums_text.splitlines():
+        parts = line.strip().split()
+        if len(parts) >= 2:
+            name = parts[1].lstrip("*")
+            if Path(name).name == target_name:
+                expected = parts[0].lower()
+                break
+    if not expected:
+        return False
+    h = hashlib.sha256()
+    with file_path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest().lower() == expected
+
+
+def find_local_plugin_jar(search_roots: Optional[Sequence[Path]] = None) -> Optional[Path]:
+    """Locate a built local PiScaleMC-*.jar (ignoring sources/javadoc jars)."""
+    roots = list(search_roots) if search_roots is not None else [
+        REPO_ROOT / "plugins-prebuilt",
+        REPO_ROOT / "plugin" / "build" / "libs",
+    ]
+    for root in roots:
+        if not root.is_dir():
+            continue
+        jars = sorted(
+            (
+                p for p in root.glob("PiScaleMC-*.jar")
+                if p.is_file() and not p.name.endswith(("-sources.jar", "-javadoc.jar"))
+            ),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if jars:
+            return jars[0]
+    return None
+
+
+def download_latest_release_jar(
+    dest_dir: Path,
+    search_roots: Optional[Sequence[Path]] = None,
+    api_url: str = RELEASE_API_URL,
+    timeout: int = 10,
+) -> Dict[str, Any]:
+    """Return local PiScaleMC JAR if present; otherwise fetch latest GitHub Release + verify SHA-256."""
+    local = find_local_plugin_jar(search_roots)
+    if local is not None:
+        return {"status": "local", "jar_path": str(local), "sha256_verified": False}
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(api_url, headers={"User-Agent": "PiScaleMC-Launcher/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            release = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+        return {
+            "status": "offline_fallback",
+            "jar_path": None,
+            "sha256_verified": False,
+            "message": f"Could not reach GitHub Releases ({exc}). Place PiScaleMC-*.jar in plugins-prebuilt/ or build via Gradle.",
+        }
+
+    assets = release.get("assets") if isinstance(release, dict) else []
+    jar_asset = None
+    sums_asset = None
+    for a in assets or []:
+        name = str(a.get("name", ""))
+        if name.startswith("PiScaleMC-") and name.endswith(".jar") and "-sources" not in name and "-javadoc" not in name:
+            jar_asset = a
+        elif name == "SHA256SUMS.txt":
+            sums_asset = a
+
+    if not jar_asset or not jar_asset.get("browser_download_url"):
+        return {
+            "status": "not_found",
+            "jar_path": None,
+            "sha256_verified": False,
+            "message": "Latest GitHub Release does not contain a PiScaleMC-*.jar asset.",
+        }
+    if not sums_asset or not sums_asset.get("browser_download_url"):
+        return {
+            "status": "missing_checksums",
+            "jar_path": None,
+            "sha256_verified": False,
+            "message": "Refusing unverified download: SHA256SUMS.txt missing from release.",
+        }
+
+    jar_dest = dest_dir / str(jar_asset["name"])
+    tmp_dest = jar_dest.with_suffix(".jar.tmp")
+    try:
+        sums_req = urllib.request.Request(str(sums_asset["browser_download_url"]), headers={"User-Agent": "PiScaleMC-Launcher/1.0"})
+        with urllib.request.urlopen(sums_req, timeout=timeout) as resp:
+            sums_text = resp.read().decode("utf-8", errors="replace")
+
+        jar_req = urllib.request.Request(str(jar_asset["browser_download_url"]), headers={"User-Agent": "PiScaleMC-Launcher/1.0"})
+        with urllib.request.urlopen(jar_req, timeout=timeout * 3) as resp:
+            payload = resp.read()
+        if len(payload) < 2 or payload[:2] != b"PK":
+            return {
+                "status": "bad_jar",
+                "jar_path": None,
+                "sha256_verified": False,
+                "message": "Downloaded file is not a valid JAR/ZIP archive.",
+            }
+        tmp_dest.write_bytes(payload)
+        if not verify_sha256_file(tmp_dest, sums_text):
+            tmp_dest.unlink(missing_ok=True)
+            return {
+                "status": "checksum_mismatch",
+                "jar_path": None,
+                "sha256_verified": False,
+                "message": f"SHA-256 verification FAILED for {jar_dest.name}; download discarded.",
+            }
+        os.replace(tmp_dest, jar_dest)
+        return {
+            "status": "downloaded",
+            "jar_path": str(jar_dest),
+            "sha256_verified": True,
+            "tag": release.get("tag_name"),
+        }
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        tmp_dest.unlink(missing_ok=True)
+        return {
+            "status": "offline_fallback",
+            "jar_path": None,
+            "sha256_verified": False,
+            "message": f"Download failed ({exc}). Place PiScaleMC-*.jar in plugins-prebuilt/ or build via Gradle.",
+        }
 
 
 def recommended_heap(mem_mb: int) -> str:
