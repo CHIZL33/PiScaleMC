@@ -13,6 +13,7 @@ DRY_RUN=0
 FORCE_CONFIGS=0
 FORCE_SPARK=0
 WITH_ADDONS=0
+WITH_VOICE=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
@@ -26,6 +27,7 @@ Options:
   --mc-version <ver|latest>     Minecraft version (default: 1.21.4; 'latest' may pull untested 26.x)
   --install-dir <path>          Installation directory (default: ~/piscalemc-server)
   --with-addons                 Download trusted community addon (LuckPerms)
+  --with-voice                  Download Simple Voice Chat (Java-only UDP 24454; Bedrock unsupported)
   --force-configs               Overwrite existing server config files
   --force-spark                 Download spark jar even on Paper 1.21+ (which bundles spark)
   --dry-run                     Print actions without making changes
@@ -74,6 +76,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --with-addons)
       WITH_ADDONS=1
+      shift
+      ;;
+    --with-voice)
+      WITH_VOICE=1
       shift
       ;;
     --force-configs)
@@ -247,6 +253,17 @@ if [[ "$WITH_ADDONS" -eq 1 ]]; then
     LP_URL="$(curl -fsSL -A "$PAPER_UA" "https://metadata.luckperms.net/data/all" | jq -r '.downloads.bukkit // empty')"
     [[ -n "$LP_URL" ]] || err "Failed to resolve LuckPerms download URL."
     download_file "$LP_URL" "${INSTALL_DIR}/plugins/LuckPerms.jar"
+  fi
+fi
+
+if [[ "$WITH_VOICE" -eq 1 ]]; then
+  log "Downloading Simple Voice Chat (Modrinth API v2; Java-only UDP 24454 — Bedrock unsupported)..."
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    printf '[dry-run] Resolve Modrinth slug=simple-voice-chat loader=%s -> %s/plugins/voicechat-bukkit.jar\n' "$ENGINE" "$INSTALL_DIR"
+  else
+    VOICE_URL="$(resolve_modrinth_url "simple-voice-chat" "$ENGINE")"
+    [[ -n "$VOICE_URL" ]] || err "Failed to resolve Simple Voice Chat download URL from Modrinth."
+    download_file "$VOICE_URL" "${INSTALL_DIR}/plugins/voicechat-bukkit.jar"
   fi
 fi
 

@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>play.chez.games — Server Status</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --card: #121a30;
+      --border: #223055;
+      --text: #e8eefc;
+      --muted: #93a3c7;
+      --online: #22c55e;
+      --online-bg: rgba(34, 197, 94, 0.14);
+      --offline: #f59e0b;
+      --offline-bg: rgba(245, 158, 11, 0.14);
+      --accent: #38bdf8;
+      --accent-hover: #7dd3fc;
+      --btn-bg: #1a2544;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      background: radial-gradient(circle at top, #132042 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .widget {
+      width: 100%;
+      max-width: 460px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .title-group h1 {
+      margin: 0;
+      font-size: 1.2rem;
+      letter-spacing: 0.01em;
+    }
+
+    .title-group .subtitle {
+      margin: 2px 0 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid transparent;
+      background: var(--offline-bg);
+      color: var(--offline);
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+
+    .badge.online {
+      background: var(--online-bg);
+      color: var(--online);
+      border-color: rgba(34, 197, 94, 0.35);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .motd {
+      margin: 0 0 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(11, 16, 32, 0.65);
+      border: 1px solid rgba(34, 48, 85, 0.7);
+      font-size: 0.88rem;
+      color: #d8e2fa;
+      line-height: 1.4;
+      min-height: 40px;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .stat {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(11, 16, 32, 0.5);
+      border: 1px solid rgba(34, 48, 85, 0.6);
+    }
+
+    .stat .label {
+      display: block;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+
+    .stat .value {
+      font-size: 1.02rem;
+      font-weight: 600;
+    }
+
+    .players {
+      margin-bottom: 14px;
+      display: none;
+    }
+
+    .players.visible { display: block; }
+
+    .players .label {
+      display: block;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .player-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .player-pill {
+      font-size: 0.78rem;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--btn-bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    button {
+      appearance: none;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: var(--btn-bg);
+      color: var(--text);
+      font-size: 0.84rem;
+      font-weight: 600;
+      transition: border-color 0.15s ease, transform 0.05s ease, background 0.15s ease;
+    }
+
+    button:hover {
+      border-color: var(--accent);
+      background: #1f2d52;
+    }
+
+    button:active { transform: translateY(1px); }
+
+    button.copied {
+      border-color: var(--online);
+      color: var(--online);
+    }
+
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
+    .refresh-btn {
+      padding: 4px 9px;
+      font-size: 0.74rem;
+      border-radius: 8px;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <main class="widget" aria-live="polite">
+    <header class="header">
+      <div class="title-group">
+        <h1>play.chez.games</h1>
+        <p class="subtitle">Java + Bedrock Crossplay · PiScaleMC</p>
+      </div>
+      <span id="status-badge" class="badge">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="status-text">Checking…</span>
+      </span>
+    </header>
+
+    <p id="motd" class="motd">Checking live status for play.chez.games…</p>
+
+    <section class="stats" aria-label="Server metrics">
+      <div class="stat">
+        <span class="label">Players</span>
+        <span id="player-count" class="value">— / —</span>
+      </div>
+      <div class="stat">
+        <span class="label">Version</span>
+        <span id="version" class="value">—</span>
+      </div>
+    </section>
+
+    <section id="players-section" class="players" aria-label="Online players">
+      <span class="label">Online Now</span>
+      <div id="player-list" class="player-list"></div>
+    </section>
+
+    <section class="actions" aria-label="Copy server addresses">
+      <button id="copy-java" type="button">Copy Java</button>
+      <button id="copy-bedrock" type="button">Copy Bedrock</button>
+    </section>
+
+    <footer class="footer">
+      <span id="updated">Auto-refreshes every 60s</span>
+      <button id="refresh-btn" class="refresh-btn" type="button">Refresh</button>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var SERVER_HOST = "play.chez.games";
+      var BEDROCK_ADDR = "play.chez.games:19132";
+      var API_URL = "https://api.mcsrvstat.us/3/" + encodeURIComponent(SERVER_HOST);
+      var REFRESH_MS = 60000;
+      var REQUEST_TIMEOUT_MS = 8000;
+
+      var badgeEl = document.getElementById("status-badge");
+      var statusTextEl = document.getElementById("status-text");
+      var motdEl = document.getElementById("motd");
+      var countEl = document.getElementById("player-count");
+      var versionEl = document.getElementById("version");
+      var playersSectionEl = document.getElementById("players-section");
+      var playerListEl = document.getElementById("player-list");
+      var updatedEl = document.getElementById("updated");
+      var refreshBtn = document.getElementById("refresh-btn");
+      var copyJavaBtn = document.getElementById("copy-java");
+      var copyBedrockBtn = document.getElementById("copy-bedrock");
+
+      var refreshTimer = null;
+
+      function clearChildren(el) {
+        while (el.firstChild) {
+          el.removeChild(el.firstChild);
+        }
+      }
+
+      function renderOffline(note) {
+        badgeEl.classList.remove("online");
+        statusTextEl.textContent = "Offline / Starting Soon";
+        motdEl.textContent = note || "Server is offline or starting soon. Check back in a minute!";
+        countEl.textContent = "0 / —";
+        versionEl.textContent = "1.21.x";
+        clearChildren(playerListEl);
+        playersSectionEl.classList.remove("visible");
+      }
+
+      function renderOnline(data) {
+        badgeEl.classList.add("online");
+        statusTextEl.textContent = "Online";
+
+        var motdLines = data.motd && Array.isArray(data.motd.clean) ? data.motd.clean : [];
+        var cleanMotd = motdLines.map(function (s) { return String(s).trim(); }).filter(Boolean).join(" — ");
+        motdEl.textContent = cleanMotd || "play.chez.games — Java + Bedrock crossplay";
+
+        var online = data.players && typeof data.players.online === "number" ? data.players.online : 0;
+        var max = data.players && typeof data.players.max === "number" ? data.players.max : 0;
+        countEl.textContent = max > 0 ? online + " / " + max : String(online);
+
+        versionEl.textContent = data.version ? String(data.version) : "1.21.x";
+
+        clearChildren(playerListEl);
+        var names = [];
+        if (data.players && Array.isArray(data.players.list)) {
+          names = data.players.list.map(function (entry) {
+            return typeof entry === "string" ? entry : (entry && entry.name ? String(entry.name) : "");
+          }).filter(Boolean);
+        }
+
+        if (names.length > 0) {
+          var shown = names.slice(0, 24);
+          shown.forEach(function (name) {
+            var pill = document.createElement("span");
+            pill.className = "player-pill";
+            pill.textContent = name;
+            playerListEl.appendChild(pill);
+          });
+          if (names.length > shown.length) {
+            var extra = document.createElement("span");
+            extra.className = "player-pill";
+            extra.textContent = "+" + (names.length - shown.length) + " more";
+            playerListEl.appendChild(extra);
+          }
+          playersSectionEl.classList.add("visible");
+        } else {
+          playersSectionEl.classList.remove("visible");
+        }
+      }
+
+      function fetchStatus() {
+        var controller = typeof AbortController === "function" ? new AbortController() : null;
+        var timeoutId = controller ? setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS) : null;
+
+        refreshBtn.disabled = true;
+
+        fetch(API_URL, {
+          method: "GET",
+          headers: { "Accept": "application/json" },
+          signal: controller ? controller.signal : undefined
+        })
+          .then(function (res) {
+            if (!res.ok) {
+              throw new Error("HTTP " + res.status);
+            }
+            return res.json();
+          })
+          .then(function (data) {
+            if (data && data.online === true) {
+              renderOnline(data);
+            } else {
+              renderOffline("Server is offline or starting soon. Java: play.chez.games · Bedrock: :19132");
+            }
+            var now = new Date();
+            updatedEl.textContent = "Updated " + now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          })
+          .catch(function () {
+            renderOffline("Unable to reach status API right now. Server may be starting soon.");
+            updatedEl.textContent = "Retrying in 60s";
+          })
+          .finally(function () {
+            if (timeoutId) clearTimeout(timeoutId);
+            refreshBtn.disabled = false;
+          });
+      }
+
+      function copyText(text, btn, defaultLabel) {
+        function markCopied() {
+          btn.textContent = "Copied!";
+          btn.classList.add("copied");
+          setTimeout(function () {
+            btn.textContent = defaultLabel;
+            btn.classList.remove("copied");
+          }, 1600);
+        }
+
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard.writeText(text).then(markCopied).catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+
+        function fallbackCopy() {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand("copy");
+            markCopied();
+          } finally {
+            document.body.removeChild(ta);
+          }
+        }
+      }
+
+      copyJavaBtn.addEventListener("click", function () {
+        copyText(SERVER_HOST, copyJavaBtn, "Copy Java");
+      });
+
+      copyBedrockBtn.addEventListener("click", function () {
+        copyText(BEDROCK_ADDR, copyBedrockBtn, "Copy Bedrock");
+      });
+
+      refreshBtn.addEventListener("click", fetchStatus);
+
+      function startPolling() {
+        if (refreshTimer) clearInterval(refreshTimer);
+        refreshTimer = setInterval(function () {
+          if (document.visibilityState === "visible") {
+            fetchStatus();
+          }
+        }, REFRESH_MS);
+      }
+
+      fetchStatus();
+      startPolling();
+    })();
+  </script>
+</body>
+</html>
