@@ -595,22 +595,31 @@ def _menu_sleep_proxy(server_dir: Path) -> None:
     default_max = props.get("max-players", str(sp.DEFAULT_MAX_PLAYERS))
 
     print("\n--- Sleep-on-Empty Auto-Hibernate Proxy ---")
-    port_raw = _prompt("Listen TCP port", default_port)
+    port_raw = _prompt("Listen Java TCP port", default_port)
     port = int(port_raw) if port_raw.isdigit() else sp.DEFAULT_PORT
+    bedrock_raw = _prompt("Listen Bedrock UDP port (0 to disable)", str(sp.DEFAULT_BEDROCK_PORT))
+    bedrock_port: Optional[int] = None
+    if bedrock_raw.isdigit() and int(bedrock_raw) > 0:
+        bedrock_port = int(bedrock_raw)
     max_raw = _prompt("Displayed max players", default_max)
     max_players = int(max_raw) if max_raw.isdigit() else sp.DEFAULT_MAX_PLAYERS
     motd = _prompt("Sleeping MOTD", sp.DEFAULT_MOTD)
+    allow_raw = _prompt("Optional wake allowlist (comma-separated, blank = anyone)", "")
+    allowlist = sp.parse_allowlist(allow_raw) if allow_raw else None
     dry_run = _prompt("Dry-run only (do not start server on wake)? (yes/no)", "no").lower() in ("y", "yes", "true")
 
+    bedrock_label = f" + Bedrock UDP {bedrock_port}" if bedrock_port is not None else ""
     print(
-        f"\nStarting Sleep Proxy on 0.0.0.0:{port} (~10 MB RAM). "
-        "Server List Pings will show the sleeping MOTD; any Login will wake the server. Press Ctrl+C to cancel."
+        f"\nStarting Sleep Proxy on 0.0.0.0:{port}{bedrock_label} (~10 MB RAM). "
+        "Pings show the sleeping MOTD; any authorized join wakes the server. Press Ctrl+C to cancel."
     )
     proxy = sp.SleepProxy(
         host="0.0.0.0",
         port=port,
         motd=motd,
         max_players=max_players,
+        wake_allowlist=allowlist,
+        bedrock_port=bedrock_port,
     )
     try:
         result = proxy.serve_until_wake()

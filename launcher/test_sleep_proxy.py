@@ -196,9 +196,121 @@ class TestSleepProxy(unittest.TestCase):
             proxy.stop()
             t.join(timeout=3.0)
 
+    def test_bedrock_udp_raknet_ping_pong_and_junk_ignored(self) -> None:
+        wake_events: List[Dict[str, Any]] = []
+        proxy = sp.SleepProxy(
+            host="127.0.0.1",
+            port=0,
+            bedrock_port=0,
+            motd="§ePiScaleMC;Sleep\nNow!",
+            max_players=24,
+            server_guid=0x0123456789ABCDEF,
+            on_wake=wake_events.append,
+        )
+        t = threading.Thread(target=proxy.serve_until_wake, daemon=True)
+        t.start()
+        try:
+            self.assertTrue(proxy.wait_until_ready(timeout=3.0))
+            udp_port = proxy.bound_bedrock_port
+            assert udp_port is not None
+
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+                client.settimeout(0.35)
+                # 1. Junk packet -> must be ignored (no reply, no wake)
+                client.sendto(b"\x01not-a-valid-raknet-packet", ("127.0.0.1", udp_port))
+                with self.assertRaises(socket.timeout):
+                    client.recvfrom(2048)
+
+                # 2. Bad-magic 0x05 -> must be ignored (no wake)
+                client.sendto(b"\x05" + (b"\xAA" * 16) + b"\x0b" + (b"\x00" * 32), ("127.0.0.1", udp_port))
+                with self.assertRaises(socket.timeout):
+                    client.recvfrom(2048)
+
+                # 3. Valid Unconnected Ping (0x01) -> Unconnected Pong (0x1C)
+                ping_time = struct.pack(">Q", 987654321)
+                client_guid = struct.pack(">Q", 11223344)
+                ping_pkt = bytes([sp.RAKNET_ID_UNCONNECTED_PING]) + ping_time + sp.RAKNET_MAGIC + client_guid
+                client.settimeout(3.0)
+                client.sendto(ping_pkt, ("127.0.0.1", udp_port))
+                pong, _ = client.recvfrom(2048)
+                self.assertEqual(pong[0], sp.RAKNET_ID_UNCONNECTED_PONG)
+                self.assertEqual(pong[1:9], ping_time)
+                self.assertEqual(struct.unpack(">Q", pong[9:17])[0], 0x0123456789ABCDEF)
+                self.assertEqual(pong[17:33], sp.RAKNET_MAGIC)
+                str_len = struct.unpack(">H", pong[33:35])[0]
+                status = pong[35:35 + str_len].decode("utf-8")
+                expected_prefix = (
+                    f"MCPE;§ePiScaleMC Sleep Now!;766;1.21.4;0;24;"
+                    f"{0x0123456789ABCDEF};PiScaleMC;Survival;1;{udp_port};{udp_port};"
+                )
+                self.assertEqual(status, expected_prefix)
+
+            # Ping & junk must NOT trigger wake
+            self.assertEqual(wake_events, [])
+        finally:
+            proxy.stop()
+            t.join(timeout=3.0)
+
+    def test_bedrock_udp_open_connection_1_wakes_and_closes_both_sockets(self) -> None:
+        wake_events: List[Dict[str, Any]] = []
+        proxy = sp.SleepProxy(
+            host="127.0.0.1",
+            port=0,
+            bedrock_port=0,
+            bedrock_cooldown=5.0,
+            on_wake=wake_events.append,
+        )
+        t = threading.Thread(target=proxy.serve_until_wake, daemon=True)
+        t.start()
+        try:
+            self.assertTrue(proxy.wait_until_ready(timeout=3.0))
+            tcp_port = proxy.bound_port
+            udp_port = proxy.bound_bedrock_port
+            assert tcp_port is not None and udp_port is not None
+
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+                # Open Connection Request 1 (0x05) + RakNet magic + protocol 11 + padding
+                req1 = bytes([sp.RAKNET_ID_OPEN_CONNECTION_REQUEST_1]) + sp.RAKNET_MAGIC + bytes([11]) + (b"\x00" * 16)
+                client.sendto(req1, ("127.0.0.1", udp_port))
+
+            t.join(timeout=3.0)
+            self.assertFalse(t.is_alive())
+            self.assertEqual(len(wake_events), 1)
+            self.assertTrue(wake_events[0]["woken"])
+            self.assertEqual(wake_events[0]["source"], "bedrock")
+            self.assertEqual(wake_events[0]["protocol_version"], 11)
+
+            # Both TCP and UDP ports must be cleanly closed and re-bindable immediately
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as check_tcp:
+                check_tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                check_tcp.bind(("127.0.0.1", tcp_port))
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as check_udp:
+                check_udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                check_udp.bind(("127.0.0.1", udp_port))
+        finally:
+            proxy.stop()
+            t.join(timeout=3.0)
+
+    def test_bounded_cooldown_map(self) -> None:
+        cmap = sp._BoundedCooldownMap(cooldown_seconds=10.0, max_entries=5)
+        self.assertTrue(cmap.allow("10.0.0.1", now=0.0))
+        self.assertFalse(cmap.allow("10.0.0.1", now=5.0))
+        self.assertTrue(cmap.allow("10.0.0.1", now=10.1))
+        for i in range(25):
+            cmap.allow(f"192.0.2.{i}", now=float(i))
+        self.assertLessEqual(len(cmap), 5)
+
+    def test_global_udp_pong_token_bucket(self) -> None:
+        bucket = sp._GlobalTokenBucket(rate_per_sec=2.0, capacity=2.0)
+        self.assertTrue(bucket.allow(now=0.0))
+        self.assertTrue(bucket.allow(now=0.0))
+        self.assertFalse(bucket.allow(now=0.0))
+        self.assertTrue(bucket.allow(now=0.5))
+
     def test_cli_parser_defaults(self) -> None:
         args = sp.build_parser().parse_args([
             "--port", "25570",
+            "--bedrock-port", "19132",
             "--max-players", "15",
             "--dry-run",
             "--wake-cmd", "echo hi",
@@ -206,6 +318,7 @@ class TestSleepProxy(unittest.TestCase):
         ])
         self.assertEqual(args.host, "0.0.0.0")
         self.assertEqual(args.port, 25570)
+        self.assertEqual(args.bedrock_port, 19132)
         self.assertEqual(args.max_players, 15)
         self.assertTrue(args.dry_run)
         self.assertEqual(args.wake_cmd, "echo hi")

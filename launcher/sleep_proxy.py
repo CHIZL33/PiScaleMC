@@ -1,37 +1,57 @@
 #!/usr/bin/env python3
 """PiScaleMC Sleep-on-Empty Auto-Hibernate Proxy (zero external dependencies).
 
-Listens on a Minecraft Java Edition TCP port (default 25565) using ~10 MB RAM
-while the main JVM server is stopped:
-  - Responds to Server List Ping (Handshake -> Status Request -> Ping/Pong)
+Listens on a Minecraft Java Edition TCP port (default 25565) — and optionally
+a Bedrock Edition UDP RakNet port (e.g. --bedrock-port 19132) — using ~10 MB
+RAM while the main JVM server is stopped:
+  - Responds to Java Server List Ping (Handshake -> Status Request -> Ping/Pong)
     with a sleeping MOTD, 0/<max> players, and the client's own protocol version.
-  - On Login Start (Handshake nextState == 2 -> Login Start 0x00), replies with
-    a valid Login Disconnect packet ("Waking up PiScaleMC..."), closes the
-    listening socket cleanly so port 25565 is free, and triggers the wake
-    callback / server start command.
-  - Note: Java Edition TCP only; UDP 19132 (Bedrock RakNet) wake is not yet
-    implemented.
+  - On Java Login Start (Handshake nextState == 2 -> Login Start 0x00), replies
+    with a valid Login Disconnect packet ("Waking up PiScaleMC..."), closes all
+    listening sockets cleanly, and triggers the wake callback / server command.
+  - On Bedrock UDP RakNet Unconnected Ping (0x01 / 0x02), replies with an
+    Unconnected Pong (0x1C) containing the official magic, server GUID, and
+    valid MCPE status string.
+  - On Bedrock UDP RakNet Open Connection Request 1 (0x05) with valid magic,
+    enforces a per-IP cooldown (bounded map), closes both TCP and UDP sockets,
+    and triggers wake.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import random
 import socket
 import struct
 import subprocess
 import sys
 import threading
+import time
 from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 25565
+DEFAULT_BEDROCK_PORT = 19132
 DEFAULT_MOTD = "§ePiScaleMC Sleeping — Join to Wake Up!"
 DEFAULT_DISCONNECT_MESSAGE = "§aWaking up PiScaleMC... Reconnect in 20 seconds!"
 DEFAULT_DENIED_MESSAGE = "§cServer is sleeping. You are not on the wake allowlist."
 DEFAULT_MAX_PLAYERS = 20
+DEFAULT_BEDROCK_COOLDOWN_SECONDS = 5.0
 MAX_PACKET_LENGTH = 65536
 CLIENT_TIMEOUT_SECONDS = 5.0
+MAX_TRACKED_UDP_IPS = 1024
+GLOBAL_UDP_PONGS_PER_SECOND = 25.0
+
+# Official RakNet offline message magic (16 bytes)
+RAKNET_MAGIC = bytes.fromhex("00ffff00fefefefefdfdfdfd12345678")
+RAKNET_ID_UNCONNECTED_PING = 0x01
+RAKNET_ID_UNCONNECTED_PING_OPEN = 0x02
+RAKNET_ID_OPEN_CONNECTION_REQUEST_1 = 0x05
+RAKNET_ID_UNCONNECTED_PONG = 0x1C
+BEDROCK_PROTOCOL_VERSION = 766
+BEDROCK_GAME_VERSION = "1.21.4"
+MAX_UDP_MOTD_CHARS = 96
 
 
 class ProtocolError(ValueError):
@@ -183,8 +203,130 @@ def build_login_disconnect_packet(message: str = DEFAULT_DISCONNECT_MESSAGE) -> 
     return encode_packet(0x00, encode_mc_string(component))
 
 
+def sanitize_bedrock_motd(motd: str, max_chars: int = MAX_UDP_MOTD_CHARS) -> str:
+    """Strip semicolons/newlines and cap length so MCPE status strings stay safe & small."""
+    cleaned = motd.replace(";", " ").replace("\r", " ").replace("\n", " ").strip()
+    return cleaned[:max_chars] if cleaned else "PiScaleMC Sleeping"
+
+
+def build_raknet_status_string(
+    motd: str,
+    max_players: int,
+    server_guid: int,
+    bedrock_port: int,
+    protocol_version: int = BEDROCK_PROTOCOL_VERSION,
+    game_version: str = BEDROCK_GAME_VERSION,
+) -> str:
+    """Build a valid Bedrock/MCPE RakNet Unconnected Pong status string."""
+    safe_motd = sanitize_bedrock_motd(motd)
+    guid_unsigned = server_guid & 0xFFFFFFFFFFFFFFFF
+    return (
+        f"MCPE;{safe_motd};{protocol_version};{game_version};"
+        f"0;{max_players};{guid_unsigned};PiScaleMC;Survival;1;"
+        f"{bedrock_port};{bedrock_port};"
+    )
+
+
+def build_raknet_pong_packet(ping_time_bytes: bytes, server_guid: int, status: str) -> bytes:
+    """Encode a RakNet Unconnected Pong (0x1C) packet."""
+    if len(ping_time_bytes) != 8:
+        raise ValueError("ping_time_bytes must be exactly 8 bytes")
+    status_bytes = status.encode("utf-8")
+    if len(status_bytes) > 1024:
+        raise ValueError("RakNet status string exceeds safety limit (1024 bytes)")
+    return (
+        bytes([RAKNET_ID_UNCONNECTED_PONG])
+        + ping_time_bytes
+        + struct.pack(">Q", server_guid & 0xFFFFFFFFFFFFFFFF)
+        + RAKNET_MAGIC
+        + struct.pack(">H", len(status_bytes))
+        + status_bytes
+    )
+
+
+def parse_raknet_ping(data: bytes) -> Optional[bytes]:
+    """Validate a RakNet Unconnected Ping (0x01 / 0x02) and return its 8-byte time field."""
+    # Minimum: 1 (id) + 8 (time) + 16 (magic) + 8 (client GUID) = 33 bytes
+    if len(data) < 33:
+        return None
+    if data[0] not in (RAKNET_ID_UNCONNECTED_PING, RAKNET_ID_UNCONNECTED_PING_OPEN):
+        return None
+    if data[9:25] != RAKNET_MAGIC:
+        return None
+    return data[1:9]
+
+
+def parse_raknet_open_connection_1(data: bytes) -> Optional[int]:
+    """Validate a RakNet Open Connection Request 1 (0x05) and return RakNet protocol byte."""
+    # Minimum: 1 (id) + 16 (magic) + 1 (protocol version) = 18 bytes
+    if len(data) < 18:
+        return None
+    if data[0] != RAKNET_ID_OPEN_CONNECTION_REQUEST_1:
+        return None
+    if data[1:17] != RAKNET_MAGIC:
+        return None
+    return data[17]
+
+
+class _BoundedCooldownMap:
+    """Bounded per-IP cooldown tracker to avoid memory leaks under UDP floods."""
+
+    def __init__(self, cooldown_seconds: float, max_entries: int = MAX_TRACKED_UDP_IPS) -> None:
+        self.cooldown_seconds = max(0.0, cooldown_seconds)
+        self.max_entries = max(1, max_entries)
+        self._last_seen: Dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, now: Optional[float] = None) -> bool:
+        if self.cooldown_seconds <= 0.0:
+            return True
+        ts = time.monotonic() if now is None else now
+        with self._lock:
+            prev = self._last_seen.get(key)
+            if prev is not None and (ts - prev) < self.cooldown_seconds:
+                return False
+            if len(self._last_seen) >= self.max_entries:
+                cutoff = ts - self.cooldown_seconds
+                expired = [k for k, v in self._last_seen.items() if v <= cutoff]
+                for k in expired:
+                    self._last_seen.pop(k, None)
+                if len(self._last_seen) >= self.max_entries:
+                    oldest_key = min(self._last_seen, key=self._last_seen.get)  # type: ignore[arg-type]
+                    self._last_seen.pop(oldest_key, None)
+            self._last_seen[key] = ts
+            return True
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._last_seen)
+
+
+class _GlobalTokenBucket:
+    """Global token-bucket limiter to cap UDP Pong reflection/amplification."""
+
+    def __init__(self, rate_per_sec: float = GLOBAL_UDP_PONGS_PER_SECOND, capacity: Optional[float] = None) -> None:
+        self.rate_per_sec = max(0.0, rate_per_sec)
+        self.capacity = max(1.0, capacity if capacity is not None else max(1.0, rate_per_sec))
+        self._tokens = self.capacity
+        self._last = time.monotonic()
+        self._lock = threading.Lock()
+
+    def allow(self, now: Optional[float] = None) -> bool:
+        if self.rate_per_sec <= 0.0:
+            return False
+        ts = time.monotonic() if now is None else now
+        with self._lock:
+            elapsed = max(0.0, ts - self._last)
+            self._last = ts
+            self._tokens = min(self.capacity, self._tokens + elapsed * self.rate_per_sec)
+            if self._tokens >= 1.0:
+                self._tokens -= 1.0
+                return True
+            return False
+
+
 class SleepProxy:
-    """Minimal TCP wake-on-demand Minecraft Java proxy."""
+    """Minimal TCP (Java) + optional UDP RakNet (Bedrock) wake-on-demand proxy."""
 
     def __init__(
         self,
@@ -197,6 +339,9 @@ class SleepProxy:
         client_timeout: float = CLIENT_TIMEOUT_SECONDS,
         wake_allowlist: Optional[Sequence[str]] = None,
         denied_message: str = DEFAULT_DENIED_MESSAGE,
+        bedrock_port: Optional[int] = None,
+        bedrock_cooldown: float = DEFAULT_BEDROCK_COOLDOWN_SECONDS,
+        server_guid: Optional[int] = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -206,6 +351,11 @@ class SleepProxy:
         self.denied_message = denied_message
         self.on_wake = on_wake
         self.client_timeout = client_timeout
+        self.bedrock_port = bedrock_port
+        self.bedrock_cooldown = bedrock_cooldown
+        self.server_guid = (
+            random.getrandbits(63) if server_guid is None else (server_guid & 0x7FFFFFFFFFFFFFFF)
+        )
         self.wake_allowlist: Optional[frozenset[str]] = (
             frozenset(name.strip().lower() for name in wake_allowlist if name.strip())
             if wake_allowlist is not None
@@ -213,31 +363,42 @@ class SleepProxy:
         )
 
         self._sock: Optional[socket.socket] = None
+        self._udp_sock: Optional[socket.socket] = None
+        self._udp_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._wake_lock = threading.Lock()
         self._wake_info: Optional[Dict[str, Any]] = None
         self._ready_event = threading.Event()
         self._bound_port: Optional[int] = None
+        self._bound_bedrock_port: Optional[int] = None
         self._workers_lock = threading.Lock()
         self._workers: set[threading.Thread] = set()
         self._client_semaphore = threading.BoundedSemaphore(64)
+        self._bedrock_wake_cooldown = _BoundedCooldownMap(bedrock_cooldown)
+        self._bedrock_ping_cooldown = _BoundedCooldownMap(0.25)
+        self._bedrock_pong_bucket = _GlobalTokenBucket(GLOBAL_UDP_PONGS_PER_SECOND)
 
     @property
     def bound_port(self) -> Optional[int]:
         return self._bound_port
 
+    @property
+    def bound_bedrock_port(self) -> Optional[int]:
+        return self._bound_bedrock_port
+
     def wait_until_ready(self, timeout: float = 5.0) -> bool:
         return self._ready_event.wait(timeout=timeout)
 
     def stop(self) -> None:
-        """Signal the accept loop to stop and close the listening socket."""
+        """Signal all accept/recv loops to stop and close both TCP and UDP sockets."""
         self._stop_event.set()
-        sock = self._sock
-        if sock is not None:
-            try:
-                sock.close()
-            except OSError:
-                pass
+        for attr in ("_sock", "_udp_sock"):
+            sock = getattr(self, attr)
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
 
     def _trigger_wake(self, info: Dict[str, Any]) -> bool:
         with self._wake_lock:
@@ -329,6 +490,59 @@ class SleepProxy:
             with self._workers_lock:
                 self._workers.discard(current)
 
+    def _serve_udp_bedrock(self, udp_sock: socket.socket) -> None:
+        """Serve RakNet Unconnected Pings and wake on Open Connection Request 1."""
+        udp_port = self._bound_bedrock_port or self.bedrock_port or DEFAULT_BEDROCK_PORT
+        while not self._stop_event.is_set():
+            try:
+                data, addr = udp_sock.recvfrom(2048)
+            except socket.timeout:
+                continue
+            except OSError:
+                if self._stop_event.is_set():
+                    break
+                break
+            if not data:
+                continue
+            src_ip = str(addr[0])
+            packet_id = data[0]
+            if packet_id in (RAKNET_ID_UNCONNECTED_PING, RAKNET_ID_UNCONNECTED_PING_OPEN):
+                ping_time = parse_raknet_ping(data)
+                if ping_time is None:
+                    continue
+                if not self._bedrock_ping_cooldown.allow(src_ip):
+                    continue
+                if not self._bedrock_pong_bucket.allow():
+                    continue
+                status = build_raknet_status_string(
+                    motd=self.motd,
+                    max_players=self.max_players,
+                    server_guid=self.server_guid,
+                    bedrock_port=udp_port,
+                )
+                pong = build_raknet_pong_packet(ping_time, self.server_guid, status)
+                try:
+                    udp_sock.sendto(pong, addr)
+                except OSError:
+                    if self._stop_event.is_set():
+                        break
+            elif packet_id == RAKNET_ID_OPEN_CONNECTION_REQUEST_1:
+                raknet_proto = parse_raknet_open_connection_1(data)
+                if raknet_proto is None:
+                    continue
+                if not self._bedrock_wake_cooldown.allow(src_ip):
+                    continue
+                self._trigger_wake(
+                    {
+                        "woken": True,
+                        "source": "bedrock",
+                        "player": "BedrockPlayer",
+                        "protocol_version": raknet_proto,
+                        "remote_addr": f"{addr[0]}:{addr[1]}",
+                    }
+                )
+                break
+
     def serve_until_wake(self) -> Dict[str, Any]:
         """Bind, listen, and serve pings until a player attempts to log in or stop() is called."""
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -338,6 +552,28 @@ class SleepProxy:
         sock.settimeout(0.2)
         self._sock = sock
         self._bound_port = int(sock.getsockname()[1])
+
+        udp_sock: Optional[socket.socket] = None
+        if self.bedrock_port is not None:
+            udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                udp_sock.bind((self.host, self.bedrock_port))
+                udp_sock.settimeout(0.2)
+            except OSError:
+                udp_sock.close()
+                sock.close()
+                self._sock = None
+                raise
+            self._udp_sock = udp_sock
+            self._bound_bedrock_port = int(udp_sock.getsockname()[1])
+            self._udp_thread = threading.Thread(
+                target=self._serve_udp_bedrock,
+                args=(udp_sock,),
+                daemon=True,
+            )
+            self._udp_thread.start()
+
         self._ready_event.set()
 
         try:
@@ -365,11 +601,21 @@ class SleepProxy:
                     self._workers.add(t)
                 t.start()
         finally:
+            self._stop_event.set()
             try:
                 sock.close()
             except OSError:
                 pass
             self._sock = None
+            if udp_sock is not None:
+                try:
+                    udp_sock.close()
+                except OSError:
+                    pass
+                self._udp_sock = None
+            if self._udp_thread is not None:
+                self._udp_thread.join(timeout=1.5)
+                self._udp_thread = None
             with self._workers_lock:
                 pending = list(self._workers)
             for t in pending:
@@ -389,12 +635,24 @@ class SleepProxy:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "PiScaleMC Sleep-on-Empty Auto-Hibernate Proxy (Minecraft Java TCP only; "
-            "UDP 19132 Bedrock RakNet wake is not yet implemented)"
+            "PiScaleMC Sleep-on-Empty Auto-Hibernate Proxy "
+            "(Minecraft Java TCP + optional Bedrock UDP RakNet)"
         )
     )
     parser.add_argument("--host", default=DEFAULT_HOST, help=f"Bind address (default: {DEFAULT_HOST})")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"TCP port (default: {DEFAULT_PORT})")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Java TCP port (default: {DEFAULT_PORT})")
+    parser.add_argument(
+        "--bedrock-port",
+        type=int,
+        default=None,
+        help="Optional Bedrock UDP RakNet port (e.g. 19132) for ping & wake support",
+    )
+    parser.add_argument(
+        "--bedrock-cooldown",
+        type=float,
+        default=DEFAULT_BEDROCK_COOLDOWN_SECONDS,
+        help=f"Per-IP cooldown seconds for Bedrock UDP wake packets (default: {DEFAULT_BEDROCK_COOLDOWN_SECONDS})",
+    )
     parser.add_argument("--motd", default=DEFAULT_MOTD, help="Sleeping MOTD shown in Server List")
     parser.add_argument(
         "--max-players",
@@ -462,12 +720,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         disconnect_message=args.disconnect_message,
         on_wake=_on_wake,
         wake_allowlist=allowlist,
+        bedrock_port=args.bedrock_port,
+        bedrock_cooldown=args.bedrock_cooldown,
     )
     allow_note = f", wake_allowlist={len(allowlist)} names" if allowlist is not None else ""
+    bedrock_note = f", bedrock_udp={args.bedrock_port}" if args.bedrock_port is not None else ", bedrock_udp=off"
+    if allowlist is not None and args.bedrock_port is not None:
+        print(
+            "[PiScaleMC SleepProxy] WARNING: --wake-allowlist only filters Java TCP logins. "
+            "RakNet UDP 0x05 packets contain no username, so Bedrock UDP wakes bypass the TCP allowlist!",
+            flush=True,
+        )
     print(
         f"[PiScaleMC SleepProxy] Listening on {args.host}:{args.port} "
-        f"(Java TCP only; MOTD={args.motd!r}, max_players={args.max_players}{allow_note}). "
-        "Note: UDP 19132 (Bedrock RakNet) wake is not yet implemented. Press Ctrl+C to stop.",
+        f"(MOTD={args.motd!r}, max_players={args.max_players}{allow_note}{bedrock_note}). "
+        "Press Ctrl+C to stop.",
         flush=True,
     )
     try:
