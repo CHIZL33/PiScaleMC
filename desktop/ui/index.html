@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="piscalemc-csrf" content="__PISCALEMC_CSRF__">
+  <title>PiScaleMC</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <svg class="brand-mark" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="2" width="5" height="5" rx="1"></rect>
+          <rect x="9" y="2" width="5" height="5" rx="1"></rect>
+          <rect x="2" y="9" width="5" height="5" rx="1"></rect>
+          <rect x="9" y="9" width="5" height="5" rx="1"></rect>
+        </svg>
+        <span class="brand-name">PiScaleMC</span>
+        <span class="brand-version">v1.2</span>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" type="button" data-view="overview">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="2" width="12" height="12" rx="2"></rect>
+            <path d="M2 6h12M6 6v8"></path>
+          </svg>
+          <span>Overview</span>
+        </button>
+        <button class="nav-item" type="button" data-view="console">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 5l3 3-3 3M8 11h5"></path>
+          </svg>
+          <span>Console</span>
+        </button>
+        <button class="nav-item" type="button" data-view="settings">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 4h8M12 4h2M2 8h3M7 8h7M2 12h9M13 12h1"></path>
+            <circle cx="11" cy="4" r="1.2"></circle>
+            <circle cx="6" cy="8" r="1.2"></circle>
+            <circle cx="12" cy="12" r="1.2"></circle>
+          </svg>
+          <span>Settings</span>
+        </button>
+        <button class="nav-item" type="button" data-view="players">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="6.2" cy="5.5" r="2.3"></circle>
+            <path d="M2.2 13c.5-2.3 2.1-3.6 4-3.6s3.5 1.3 4 3.6"></path>
+            <circle cx="11.5" cy="6" r="1.6"></circle>
+            <path d="M10.8 9.7c1.4.2 2.5 1.3 3 3.3"></path>
+          </svg>
+          <span>Players</span>
+        </button>
+        <button class="nav-item" type="button" data-view="hardware">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="4" width="8" height="8" rx="1"></rect>
+            <path d="M6 2v2M10 2v2M6 12v2M10 12v2M2 6h2M2 10h2M12 6h2M12 10h2"></path>
+          </svg>
+          <span>Hardware</span>
+        </button>
+        <button class="nav-item" type="button" data-view="backups">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <ellipse cx="8" cy="4" rx="5" ry="2"></ellipse>
+            <path d="M3 4v4c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8v4c0 1.1 2.2 2 5 2s5-.9 5-2V8"></path>
+          </svg>
+          <span>Backups</span>
+        </button>
+        <button class="nav-item" type="button" data-view="tunnel">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.5"></circle>
+            <path d="M2.5 8h11M8 2.5c1.8 1.6 1.8 9.4 0 11M8 2.5c-1.8 1.6-1.8 9.4 0 11"></path>
+          </svg>
+          <span>Tunnel</span>
+        </button>
+        <button class="nav-item" type="button" data-view="guides">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 3h4a2 2 0 0 1 2 2v8a1.5 1.5 0 0 0-1.5-1.5H3V3z"></path>
+            <path d="M13 3H9a2 2 0 0 0-2 2v8a1.5 1.5 0 0 1 1.5-1.5H13V3z"></path>
+          </svg>
+          <span>Guides</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="dot dot-ok" aria-hidden="true"></span>
+        <span class="mono">127.0.0.1</span>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <h1 id="view-title" class="page-title">Overview</h1>
+        <div class="topbar-actions">
+          <span id="status-badge" class="badge badge-subtle">
+            <span id="status-dot" class="dot dot-subtle" aria-hidden="true"></span>
+            <span id="status-text">Stopped</span>
+          </span>
+          <button id="btn-sleep-proxy" class="btn btn-secondary" type="button">Sleep Proxy</button>
+          <button id="btn-start" class="btn btn-primary" type="button">Start</button>
+          <button id="btn-stop" class="btn btn-danger" type="button" disabled>Stop</button>
+        </div>
+      </header>
+
+      <main class="main" id="main-scroll">
+        <div id="global-notice" class="notice hidden" role="status" aria-live="polite"></div>
+
+        <!-- OVERVIEW -->
+        <section id="view-overview" class="view">
+          <div class="strip">
+            <div class="strip-cell">
+              <div class="strip-label">State</div>
+              <div id="ov-state" class="strip-value">Stopped</div>
+            </div>
+            <div class="strip-cell">
+              <div class="strip-label">TPS</div>
+              <div id="ov-tps" class="strip-value mono">—</div>
+            </div>
+            <div class="strip-cell">
+              <div class="strip-label">RAM</div>
+              <div id="ov-ram" class="strip-value mono">—</div>
+            </div>
+            <div class="strip-cell">
+              <div class="strip-label">Players</div>
+              <div id="ov-players" class="strip-value mono">—</div>
+            </div>
+          </div>
+
+          <div id="ov-warnings" class="stack-sm"></div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Runtime Summary</span>
+              <button id="ov-refresh" class="btn btn-compact btn-secondary" type="button">Refresh</button>
+            </div>
+            <div class="kv-list">
+              <div class="kv-row">
+                <span class="kv-key">Server Directory</span>
+                <span id="ov-dir" class="kv-val mono">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Recommended Engine / Profile</span>
+                <span id="ov-engine" class="kv-val">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Java Runtime</span>
+                <span id="ov-java" class="kv-val mono">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Host Class</span>
+                <span id="ov-host" class="kv-val mono">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Public Tunnel (playit.gg)</span>
+                <span id="ov-tunnel" class="kv-val">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Telemetry</span>
+                <span id="ov-telemetry-note" class="kv-val muted">No telemetry yet</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Active Server Properties</span>
+            </div>
+            <div class="kv-list">
+              <div class="kv-row">
+                <span class="kv-key">Port</span>
+                <span id="ov-port" class="kv-val mono">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">View / Simulation Distance</span>
+                <span id="ov-distances" class="kv-val mono">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Difficulty / PvP / Whitelist</span>
+                <span id="ov-flags" class="kv-val">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">MOTD</span>
+                <span id="ov-motd" class="kv-val">—</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- CONSOLE -->
+        <section id="view-console" class="view view-console hidden">
+          <div class="console-toolbar">
+            <div class="console-meta">
+              <span class="section-title">Process Output</span>
+              <span id="console-status" class="muted mono">Idle</span>
+            </div>
+            <div class="row-actions">
+              <label class="inline-check">
+                <input id="console-autoscroll" type="checkbox" checked>
+                <span>Auto-scroll</span>
+              </label>
+              <button id="console-clear" class="btn btn-compact btn-secondary" type="button">Clear</button>
+            </div>
+          </div>
+          <div id="console-log" class="console-well" role="log" aria-live="polite">
+            <div class="log-empty">Not running</div>
+          </div>
+          <form id="console-form" class="console-input-row">
+            <input id="console-cmd" class="input mono" type="text" placeholder="Enter server command (e.g. piscalemc status)" autocomplete="off">
+            <button id="console-send" class="btn btn-primary" type="submit">Send</button>
+          </form>
+        </section>
+
+        <!-- SETTINGS -->
+        <section id="view-settings" class="view hidden">
+          <div id="settings-container" class="stack-md"></div>
+          <div id="settings-save-bar" class="save-bar hidden">
+            <span id="settings-dirty-text" class="mono">0 unsaved changes</span>
+            <div class="row-actions">
+              <button id="settings-discard" class="btn btn-secondary" type="button">Discard</button>
+              <button id="settings-save" class="btn btn-primary" type="button">Save Changes</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- PLAYERS -->
+        <section id="view-players" class="view hidden">
+          <div class="notice notice-warn">
+            For online-mode servers, prefer running <span class="mono">op &lt;Name&gt;</span> in the live console after a player joins once so Mojang's exact UUID is recorded.
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Add Operator</span>
+            </div>
+            <form id="op-form" class="inline-form">
+              <input id="op-name" class="input mono" type="text" placeholder="Username (3-16 chars)" autocomplete="off">
+              <select id="op-level" class="select">
+                <option value="4">Owner (level 4)</option>
+                <option value="3">Admin (level 3)</option>
+              </select>
+              <button class="btn btn-primary" type="submit">Add</button>
+            </form>
+            <div id="ops-list" class="list-rows"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Whitelist</span>
+            </div>
+            <form id="wl-form" class="inline-form">
+              <input id="wl-name" class="input mono" type="text" placeholder="Username (3-16 chars)" autocomplete="off">
+              <button class="btn btn-primary" type="submit">Add</button>
+            </form>
+            <div id="wl-list" class="list-rows"></div>
+          </div>
+        </section>
+
+        <!-- HARDWARE -->
+        <section id="view-hardware" class="view hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Adaptive Hardware Profile</span>
+              <div class="row-actions">
+                <button id="hw-probe-btn" class="btn btn-secondary" type="button">Run Hardware Probe</button>
+                <button id="hw-apply-btn" class="btn btn-primary" type="button">Apply to server.properties</button>
+              </div>
+            </div>
+            <div class="hw-head">
+              <span id="hw-protocol-badge" class="badge badge-ok">—</span>
+              <span id="hw-engine-line" class="mono muted">—</span>
+            </div>
+            <div class="ram-block">
+              <div class="ram-labels">
+                <span class="kv-key">Memory Allocation Plan</span>
+                <span id="hw-ram-caption" class="mono muted">—</span>
+              </div>
+              <svg id="hw-ram-svg" class="ram-svg" viewBox="0 0 600 20" preserveAspectRatio="none" role="img" aria-label="Memory allocation bar"></svg>
+              <div class="ram-legend">
+                <span class="legend-item"><span class="swatch swatch-ok"></span><span id="hw-heap-legend" class="mono">JVM Heap: —</span></span>
+                <span class="legend-item"><span class="swatch swatch-os"></span><span id="hw-os-legend" class="mono">OS &amp; Off-Heap: —</span></span>
+              </div>
+            </div>
+            <div class="kv-list">
+              <div class="kv-row">
+                <span class="kv-key">Physical / Logical CPU Cores</span>
+                <span id="hw-cores" class="kv-val mono">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Single-Thread Micro-Bench</span>
+                <span id="hw-score" class="kv-val mono">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">4K fsync Write Latency</span>
+                <span id="hw-fsync" class="kv-val mono">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Recommended Distances / Cap</span>
+                <span id="hw-distances" class="kv-val mono">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Redstone Hint</span>
+                <span id="hw-redstone" class="kv-val">—</span>
+              </div>
+            </div>
+            <div id="hw-reasons" class="reasons-list"></div>
+          </div>
+        </section>
+
+        <!-- BACKUPS -->
+        <section id="view-backups" class="view hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Delta Archives</span>
+              <button id="backup-run-btn" class="btn btn-primary" type="button">Run Delta Backup</button>
+            </div>
+            <div id="backup-archives" class="list-rows"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Delta Manifests</span>
+            </div>
+            <div id="backup-manifests" class="list-rows"></div>
+          </div>
+        </section>
+
+        <!-- TUNNEL -->
+        <section id="view-tunnel" class="view hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">playit.gg Agent</span>
+              <span id="tunnel-status-badge" class="badge badge-subtle">—</span>
+            </div>
+            <div class="kv-list">
+              <div class="kv-row">
+                <span class="kv-key">Operating System</span>
+                <span id="tunnel-os" class="kv-val">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Binary Path</span>
+                <span id="tunnel-bin" class="kv-val mono">—</span>
+              </div>
+            </div>
+            <div class="cmd-block-wrap">
+              <div class="cmd-label">Install Command</div>
+              <div class="cmd-block">
+                <code id="tunnel-cmd" class="mono">—</code>
+                <button id="tunnel-copy" class="btn btn-compact btn-secondary" type="button">Copy</button>
+              </div>
+              <div id="tunnel-hint" class="muted small-text"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Required Tunnels</span>
+            </div>
+            <div class="list-rows" id="tunnel-table"></div>
+          </div>
+        </section>
+
+        <!-- GUIDES -->
+        <section id="view-guides" class="view hidden">
+          <div id="guides-list" class="stack-md"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
