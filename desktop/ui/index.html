@@ -362,9 +362,38 @@
 
         <!-- GUIDES -->
         <section id="view-guides" class="view hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Interactive Walkthroughs</span>
+              <span class="muted small-inline">Highlights real controls with live arrows</span>
+            </div>
+            <div id="guides-visual-list" class="tour-grid"></div>
+          </div>
           <div id="guides-list" class="stack-md"></div>
         </section>
       </main>
+    </div>
+  </div>
+
+  <!-- INTERACTIVE SPOTLIGHT TOUR OVERLAY -->
+  <div id="tour-layer" class="tour-layer hidden" role="dialog" aria-modal="true" aria-label="Interactive walkthrough">
+    <div id="tour-scrim-top" class="tour-scrim"></div>
+    <div id="tour-scrim-bottom" class="tour-scrim"></div>
+    <div id="tour-scrim-left" class="tour-scrim"></div>
+    <div id="tour-scrim-right" class="tour-scrim"></div>
+    <div id="tour-highlight" class="tour-highlight"></div>
+    <svg id="tour-arrow-svg" class="tour-arrow-svg" aria-hidden="true"></svg>
+    <div id="tour-card" class="tour-card">
+      <div class="tour-card-head">
+        <span id="tour-step-badge" class="badge badge-ok mono">STEP 1 / 1</span>
+        <button id="tour-close" class="btn btn-compact btn-secondary" type="button">Esc</button>
+      </div>
+      <div id="tour-title" class="tour-card-title"></div>
+      <div id="tour-desc" class="tour-card-desc"></div>
+      <div class="tour-card-actions">
+        <button id="tour-prev" class="btn btn-compact btn-secondary" type="button">Back</button>
+        <button id="tour-next" class="btn btn-compact btn-primary" type="button">Next</button>
+      </div>
     </div>
   </div>
   <script src="/app.js"></script>

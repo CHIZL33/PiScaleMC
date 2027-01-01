@@ -360,6 +360,15 @@ class TestDesktopAppServer(unittest.TestCase):
         self.assertEqual(len(re.findall(r"<script\b[^>]*>", html, flags=re.IGNORECASE)), 1)
         self.assertIn('<script src="/app.js"></script>', html)
 
+        # Interactive visual walkthrough overlay & SVG flow diagrams
+        self.assertIn('id="tour-layer"', html)
+        self.assertIn('id="tour-highlight"', html)
+        self.assertIn('id="tour-arrow-svg"', html)
+        self.assertIn('id="guides-visual-list"', html)
+        self.assertIn("VISUAL_TOURS", js)
+        self.assertIn("buildFlowDiagramSvg", js)
+        self.assertIn("positionTourStep", js)
+
         # AS-10: Zero shell=True in desktop Python source files
         for py_file in (DESKTOP_DIR / "app_server.py", DESKTOP_DIR / "PiScaleMC.pyw"):
             tree = ast.parse(py_file.read_text(encoding="utf-8"))

@@ -513,16 +513,368 @@
     });
   }
 
+  var VISUAL_TOURS = [
+    {
+      id: "first-setup",
+      title: "First-Time Server Setup",
+      summary: "Probe your hardware, apply safe distances, then boot the server.",
+      steps: [
+        { view: "hardware", selector: ".nav-item[data-view='hardware']", label: "Hardware Tab", title: "Open Hardware", desc: "Start here so PiScaleMC detects your physical cores, RAM, and drive speed." },
+        { view: "hardware", selector: "#hw-probe-btn", label: "Run Probe", title: "Run Hardware Probe", desc: "Click to run the 4K fsync disk test and single-thread CPU micro-bench." },
+        { view: "hardware", selector: "#hw-apply-btn", label: "Apply Config", title: "Apply Recommended Settings", desc: "Writes safe view-distance, simulation-distance, and max-players into server.properties." },
+        { view: "overview", selector: "#btn-start", label: "Start Server", title: "Start Your Server", desc: "Launch the server with auto-sized G1GC heap flags and monitor live console output." }
+      ]
+    },
+    {
+      id: "public-tunnel",
+      title: "Let Friends Join (No Port Forwarding)",
+      summary: "Use playit.gg + dual Java/Bedrock Sleep Proxy without touching your router.",
+      steps: [
+        { view: "tunnel", selector: ".nav-item[data-view='tunnel']", label: "Tunnel Tab", title: "Open Public Tunnel", desc: "Check whether playit.gg is installed on this computer." },
+        { view: "tunnel", selector: "#tunnel-copy", label: "Copy Install", title: "Copy Install Command", desc: "Run this once to install playit, then add Java TCP 25565 and Bedrock UDP 19132 tunnels." },
+        { view: "overview", selector: "#btn-sleep-proxy", label: "Sleep Proxy", title: "Enable Sleep-on-Empty", desc: "Parks on TCP 25565 and UDP 19132 using ~10 MB RAM and wakes Minecraft when a friend joins." }
+      ]
+    },
+    {
+      id: "admins-players",
+      title: "Make Yourself Owner & Manage Whitelist",
+      summary: "Grant Level 4 Owner access and lock the server to invited friends.",
+      steps: [
+        { view: "players", selector: ".nav-item[data-view='players']", label: "Players Tab", title: "Open Players", desc: "Manage ops.json and whitelist.json without hand-editing JSON." },
+        { view: "players", selector: "#op-form", label: "Add Owner", title: "Add Owner or Admin", desc: "Enter a Minecraft username and choose Owner (Level 4) or Admin (Level 3)." },
+        { view: "players", selector: "#wl-form", label: "Whitelist", title: "Invite Whitelisted Friends", desc: "Add friend usernames here, then turn Whitelist on inside Settings." }
+      ]
+    },
+    {
+      id: "settings-tune",
+      title: "Change PvP, Difficulty & Server Name",
+      summary: "Edit server.properties with toggles and atomic saving.",
+      steps: [
+        { view: "settings", selector: ".nav-item[data-view='settings']", label: "Settings Tab", title: "Open Settings", desc: "All core server.properties options are grouped into clean switches and inputs." },
+        { view: "settings", selector: "#settings-container", label: "Toggle Options", title: "Adjust Rules & MOTD", desc: "Change PvP, Whitelist, Difficulty, or your server MOTD — unsaved changes appear in the bottom Save bar." },
+        { view: "overview", selector: "#btn-stop", label: "Restart", title: "Apply Changes", desc: "Stop and Start the server after saving so Paper or Folia loads the updated properties." }
+      ]
+    },
+    {
+      id: "delta-backups",
+      title: "Create Tiny Delta Backups",
+      summary: "Pack only player-edited chunks into a compact archive.",
+      steps: [
+        { view: "backups", selector: ".nav-item[data-view='backups']", label: "Backups Tab", title: "Open Backups", desc: "Inspect your saved delta archives and PSDM dirty-chunk manifests." },
+        { view: "backups", selector: "#backup-run-btn", label: "Run Backup", title: "Run Delta Backup", desc: "Click once to pack dirty chunks safely (locked against double-clicks)." },
+        { view: "backups", selector: "#backup-archives", label: "Verify Archive", title: "Check Saved Archive", desc: "Every completed .tar.gz delta archive appears here with exact size and timestamp." }
+      ]
+    }
+  ];
+
+  var tourState = { activeTour: null, stepIndex: 0 };
+
+  function buildFlowDiagramSvg(tourId, steps) {
+    var ns = "http://www.w3.org/2000/svg";
+    var markerId = "flow-arrow-head-" + tourId;
+    var count = steps.length;
+    var boxW = 156;
+    var boxH = 34;
+    var gap = 42;
+    var padX = 14;
+    var totalW = padX * 2 + count * boxW + Math.max(0, count - 1) * gap;
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "flow-svg");
+    svg.setAttribute("viewBox", "0 0 " + totalW + " 54");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Visual step flow diagram");
+
+    var defs = document.createElementNS(ns, "defs");
+    var marker = document.createElementNS(ns, "marker");
+    marker.setAttribute("id", markerId);
+    marker.setAttribute("viewBox", "0 0 10 10");
+    marker.setAttribute("refX", "8");
+    marker.setAttribute("refY", "5");
+    marker.setAttribute("markerWidth", "6");
+    marker.setAttribute("markerHeight", "6");
+    marker.setAttribute("orient", "auto");
+    var poly = document.createElementNS(ns, "polygon");
+    poly.setAttribute("points", "0,1 9,5 0,9");
+    poly.setAttribute("fill", "#22C55E");
+    marker.appendChild(poly);
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+
+    steps.forEach(function (step, idx) {
+      var x = padX + idx * (boxW + gap);
+      var y = 10;
+
+      var rect = document.createElementNS(ns, "rect");
+      rect.setAttribute("x", String(x));
+      rect.setAttribute("y", String(y));
+      rect.setAttribute("width", String(boxW));
+      rect.setAttribute("height", String(boxH));
+      rect.setAttribute("rx", "6");
+      rect.setAttribute("fill", "#181B20");
+      rect.setAttribute("stroke", idx === 0 ? "#22C55E" : "#2F353F");
+      rect.setAttribute("stroke-width", "1.2");
+      svg.appendChild(rect);
+
+      var num = document.createElementNS(ns, "text");
+      num.setAttribute("x", String(x + 12));
+      num.setAttribute("y", String(y + 21));
+      num.setAttribute("fill", "#34D399");
+      num.setAttribute("font-family", "ui-monospace, Consolas, monospace");
+      num.setAttribute("font-size", "11");
+      num.setAttribute("font-weight", "600");
+      num.textContent = String(idx + 1);
+      svg.appendChild(num);
+
+      var lbl = document.createElementNS(ns, "text");
+      lbl.setAttribute("x", String(x + 28));
+      lbl.setAttribute("y", String(y + 21));
+      lbl.setAttribute("fill", "#E6E8EC");
+      lbl.setAttribute("font-family", "ui-sans-serif, system-ui, sans-serif");
+      lbl.setAttribute("font-size", "12");
+      lbl.setAttribute("font-weight", "500");
+      lbl.textContent = step.label;
+      svg.appendChild(lbl);
+
+      if (idx < count - 1) {
+        var line = document.createElementNS(ns, "line");
+        line.setAttribute("x1", String(x + boxW + 4));
+        line.setAttribute("y1", String(y + boxH / 2));
+        line.setAttribute("x2", String(x + boxW + gap - 6));
+        line.setAttribute("y2", String(y + boxH / 2));
+        line.setAttribute("stroke", "#22C55E");
+        line.setAttribute("stroke-width", "1.5");
+        line.setAttribute("marker-end", "url(#" + markerId + ")");
+        svg.appendChild(line);
+      }
+    });
+    return svg;
+  }
+
+  function positionTourStep() {
+    if (!tourState.activeTour) { return; }
+    var step = tourState.activeTour.steps[tourState.stepIndex];
+    var target = document.querySelector(step.selector);
+    if (!target) { return; }
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+    var r = target.getBoundingClientRect();
+    var pad = 6;
+    var top = Math.max(4, Math.round(r.top - pad));
+    var left = Math.max(4, Math.round(r.left - pad));
+    var width = Math.max(24, Math.round(r.width + pad * 2));
+    var height = Math.max(24, Math.round(r.height + pad * 2));
+    var right = left + width;
+    var bottom = top + height;
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+
+    var sTop = el("tour-scrim-top");
+    sTop.style.top = "0px";
+    sTop.style.left = "0px";
+    sTop.style.width = vw + "px";
+    sTop.style.height = top + "px";
+
+    var sBot = el("tour-scrim-bottom");
+    sBot.style.top = bottom + "px";
+    sBot.style.left = "0px";
+    sBot.style.width = vw + "px";
+    sBot.style.height = Math.max(0, vh - bottom) + "px";
+
+    var sLeft = el("tour-scrim-left");
+    sLeft.style.top = top + "px";
+    sLeft.style.left = "0px";
+    sLeft.style.width = left + "px";
+    sLeft.style.height = height + "px";
+
+    var sRight = el("tour-scrim-right");
+    sRight.style.top = top + "px";
+    sRight.style.left = right + "px";
+    sRight.style.width = Math.max(0, vw - right) + "px";
+    sRight.style.height = height + "px";
+
+    var hl = el("tour-highlight");
+    hl.style.top = top + "px";
+    hl.style.left = left + "px";
+    hl.style.width = width + "px";
+    hl.style.height = height + "px";
+
+    var card = el("tour-card");
+    var cardW = Math.min(312, vw - 24);
+    var cardH = card.offsetHeight || 156;
+    var cardLeft;
+    var cardTop;
+    var arrowStartX;
+    var arrowStartY;
+    var arrowEndX;
+    var arrowEndY;
+
+    if (vw - right >= cardW + 44) {
+      cardLeft = right + 34;
+      cardTop = Math.max(12, Math.min(vh - cardH - 12, top));
+      arrowStartX = cardLeft;
+      arrowStartY = Math.min(cardTop + 28, bottom - 8);
+      arrowEndX = right + 4;
+      arrowEndY = Math.max(top + 8, Math.min(bottom - 8, arrowStartY));
+    } else if (vh - bottom >= cardH + 44) {
+      cardLeft = Math.max(12, Math.min(vw - cardW - 12, left));
+      cardTop = bottom + 34;
+      arrowStartX = Math.max(cardLeft + 24, Math.min(cardLeft + cardW - 24, left + width / 2));
+      arrowStartY = cardTop;
+      arrowEndX = arrowStartX;
+      arrowEndY = bottom + 4;
+    } else {
+      cardLeft = Math.max(12, Math.min(vw - cardW - 12, left));
+      cardTop = Math.max(12, top - cardH - 34);
+      arrowStartX = Math.max(cardLeft + 24, Math.min(cardLeft + cardW - 24, left + width / 2));
+      arrowStartY = cardTop + cardH;
+      arrowEndX = arrowStartX;
+      arrowEndY = top - 4;
+    }
+
+    card.style.left = Math.round(cardLeft) + "px";
+    card.style.top = Math.round(cardTop) + "px";
+
+    var svg = el("tour-arrow-svg");
+    clearNode(svg);
+    var ns = "http://www.w3.org/2000/svg";
+    var defs = document.createElementNS(ns, "defs");
+    var marker = document.createElementNS(ns, "marker");
+    marker.setAttribute("id", "tour-pointer-head");
+    marker.setAttribute("viewBox", "0 0 10 10");
+    marker.setAttribute("refX", "8");
+    marker.setAttribute("refY", "5");
+    marker.setAttribute("markerWidth", "7");
+    marker.setAttribute("markerHeight", "7");
+    marker.setAttribute("orient", "auto");
+    var poly = document.createElementNS(ns, "polygon");
+    poly.setAttribute("points", "0,1 9,5 0,9");
+    poly.setAttribute("fill", "#22C55E");
+    marker.appendChild(poly);
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+
+    var line = document.createElementNS(ns, "line");
+    line.setAttribute("x1", String(Math.round(arrowStartX)));
+    line.setAttribute("y1", String(Math.round(arrowStartY)));
+    line.setAttribute("x2", String(Math.round(arrowEndX)));
+    line.setAttribute("y2", String(Math.round(arrowEndY)));
+    line.setAttribute("stroke", "#22C55E");
+    line.setAttribute("stroke-width", "2");
+    line.setAttribute("marker-end", "url(#tour-pointer-head)");
+    svg.appendChild(line);
+  }
+
+  function renderTourStep() {
+    if (!tourState.activeTour) { return; }
+    var steps = tourState.activeTour.steps;
+    var idx = tourState.stepIndex;
+    var step = steps[idx];
+
+    el("tour-step-badge").textContent = "STEP " + (idx + 1) + " / " + steps.length;
+    el("tour-title").textContent = step.title;
+    el("tour-desc").textContent = step.desc;
+    el("tour-prev").disabled = idx === 0;
+    el("tour-next").textContent = idx === steps.length - 1 ? "Done" : "Next";
+
+    if (state.activeView !== step.view) {
+      switchView(step.view);
+    }
+    el("tour-layer").classList.remove("hidden");
+    window.requestAnimationFrame(function () {
+      window.setTimeout(positionTourStep, 60);
+    });
+  }
+
+  function startTour(tourId) {
+    var found = null;
+    VISUAL_TOURS.forEach(function (t) {
+      if (t.id === tourId) { found = t; }
+    });
+    if (!found) { return; }
+    tourState.activeTour = found;
+    tourState.stepIndex = 0;
+    renderTourStep();
+  }
+
+  function closeTour() {
+    tourState.activeTour = null;
+    tourState.stepIndex = 0;
+    el("tour-layer").classList.add("hidden");
+  }
+
+  el("tour-close").addEventListener("click", closeTour);
+  el("tour-prev").addEventListener("click", function () {
+    if (tourState.activeTour && tourState.stepIndex > 0) {
+      tourState.stepIndex -= 1;
+      renderTourStep();
+    }
+  });
+  el("tour-next").addEventListener("click", function () {
+    if (!tourState.activeTour) { return; }
+    if (tourState.stepIndex < tourState.activeTour.steps.length - 1) {
+      tourState.stepIndex += 1;
+      renderTourStep();
+    } else {
+      closeTour();
+    }
+  });
+  window.addEventListener("resize", function () {
+    if (tourState.activeTour) { positionTourStep(); }
+  });
+  window.addEventListener("keydown", function (ev) {
+    if (!tourState.activeTour) { return; }
+    if (ev.key === "Escape") {
+      closeTour();
+    } else if (ev.key === "ArrowRight") {
+      el("tour-next").click();
+    } else if (ev.key === "ArrowLeft") {
+      el("tour-prev").click();
+    }
+  });
+
+  function renderVisualGuides() {
+    var box = el("guides-visual-list");
+    clearNode(box);
+    VISUAL_TOURS.forEach(function (tour) {
+      var row = make("div", "tour-row");
+      var head = make("div", "tour-row-head");
+      var left = make("div", null);
+      left.appendChild(make("div", "tour-row-title", tour.title));
+      left.appendChild(make("div", "tour-row-sub", tour.summary));
+      head.appendChild(left);
+
+      var btn = make("button", "btn btn-primary", "Show Me (" + tour.steps.length + " steps)");
+      btn.type = "button";
+      btn.setAttribute("data-tour-id", tour.id);
+      btn.addEventListener("click", function () {
+        startTour(tour.id);
+      });
+      head.appendChild(btn);
+      row.appendChild(head);
+      row.appendChild(buildFlowDiagramSvg(tour.id, tour.steps));
+      box.appendChild(row);
+    });
+  }
+
   function loadGuides() {
+    renderVisualGuides();
     return apiGet("/api/guides").then(function (data) {
       var list = el("guides-list");
       clearNode(list);
       (data.guides || []).forEach(function (g) {
         var panel = make("div", "panel");
-        var header = make("div", "panel-header");
-        header.appendChild(make("span", "section-title", g.title));
+        var header = make("div", "panel-header guide-toggle-row");
+        header.appendChild(make("span", "section-title", g.title + " — Quick Notes"));
+        var toggle = make("button", "btn btn-compact btn-secondary", "Expand");
+        toggle.type = "button";
+        header.appendChild(toggle);
+        var body = make("pre", "guide-body hidden", g.body);
+        toggle.addEventListener("click", function () {
+          var isHidden = body.classList.toggle("hidden");
+          toggle.textContent = isHidden ? "Expand" : "Hide";
+        });
         panel.appendChild(header);
-        panel.appendChild(make("pre", "guide-body", g.body));
+        panel.appendChild(body);
         list.appendChild(panel);
       });
     }).catch(function (err) {
