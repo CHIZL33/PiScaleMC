@@ -269,5 +269,116 @@ class TestAdminPanel(unittest.TestCase):
                         self.assertFalse(kw.value.value, "Found shell=True call in admin_panel.py")
 
 
+    def test_no_shell_true_in_admin_panel_source(self) -> None:
+        import ast
+
+        for py_name in ("admin_panel.py", "process_runner.py", "addon_manager.py"):
+            src = (LAUNCHER_DIR / py_name).read_text(encoding="utf-8")
+            tree = ast.parse(src)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    for kw in node.keywords:
+                        if kw.arg == "shell" and isinstance(kw.value, ast.Constant):
+                            self.assertFalse(kw.value.value, f"Found shell=True call in {py_name}")
+
+    def test_power_endpoint_and_pin_file_and_lan_ip(self) -> None:
+        import unittest.mock as mock
+
+        lan_ip = ap.detect_lan_ip()
+        self.assertTrue(lan_ip)
+
+        pin_file = self.server_dir / "plugins" / "PiScaleMC" / ".remote-pin"
+        p1 = ap.load_or_create_pin_file(pin_file)
+        self.assertGreaterEqual(len(p1), ap.MIN_PIN_LENGTH)
+        self.assertEqual(ap.load_or_create_pin_file(pin_file), p1)
+        p2 = ap.load_or_create_pin_file(pin_file, force_rotate=True)
+        self.assertNotEqual(p1, p2)
+
+        # Unauthorized power call rejected
+        s_unauth, _, _ = _http_request(
+            f"{self.base_url}/api/power",
+            method="POST",
+            body={"action": "stop"},
+        )
+        self.assertEqual(s_unauth, 401)
+
+        headers = {"X-PiScale-PIN": self.pin}
+        with (
+            mock.patch.object(self.state.procs, "start_server", return_value={"running": True, "mode": "server", "eco_mode": False}) as m_start,
+            mock.patch.object(self.state.procs, "stop", return_value={"running": False, "mode": "idle"}) as m_stop,
+            mock.patch.object(self.state.procs, "start_sleep_proxy", return_value={"running": True, "mode": "sleep-proxy"}) as m_sleep,
+        ):
+            s1, _, _ = _http_request(f"{self.base_url}/api/power", method="POST", headers=headers, body={"action": "start"})
+            self.assertEqual(s1, 200)
+            m_start.assert_called_with(eco_mode=False)
+
+            s2, _, _ = _http_request(f"{self.base_url}/api/power", method="POST", headers=headers, body={"action": "start_eco"})
+            self.assertEqual(s2, 200)
+            m_start.assert_called_with(eco_mode=True)
+
+            s3, _, _ = _http_request(f"{self.base_url}/api/power", method="POST", headers=headers, body={"action": "sleep"})
+            self.assertEqual(s3, 200)
+            self.assertEqual(m_sleep.call_count, 1)
+
+            s4, _, _ = _http_request(f"{self.base_url}/api/power", method="POST", headers=headers, body={"action": "stop"})
+            self.assertEqual(s4, 200)
+            self.assertGreaterEqual(m_stop.call_count, 1)
+
+            s5, _, b5 = _http_request(
+                f"{self.base_url}/api/power",
+                method="POST",
+                headers=headers,
+                body={"action": "set_idle_hibernate", "minutes": 15},
+            )
+            self.assertEqual(s5, 200)
+            self.assertEqual(json.loads(b5)["process"]["idle_hibernate_minutes"], 15)
+            self.state.procs.set_idle_hibernate(0)
+
+            s_bad, _, _ = _http_request(
+                f"{self.base_url}/api/power",
+                method="POST",
+                headers=headers,
+                body={"action": "nuke"},
+            )
+            self.assertEqual(s_bad, 400)
+
+    def test_idle_hibernate_watchdog_transitions_to_sleep_proxy(self) -> None:
+        import time
+        import unittest.mock as mock
+        import process_runner as pr
+
+        telemetry_path = self.server_dir / "plugins" / "PiScaleMC" / "telemetry.json"
+        telemetry_path.write_text(json.dumps({"tps": 20.0, "players_online": 0}), encoding="utf-8")
+
+        pm = pr.ProcessManager(
+            self.server_dir,
+            idle_hibernate_minutes=1,
+            idle_poll_interval_sec=0.05,
+            telemetry_path=telemetry_path,
+        )
+        try:
+            fake_proc = mock.MagicMock()
+            fake_proc.pid = 4242
+            fake_proc.poll.return_value = None
+            with pm._lock:
+                pm._proc = fake_proc
+                pm._mode = "server"
+                pm._started_at = time.monotonic() - 120.0
+                pm._empty_for_sec = 59.95
+                pm._last_idle_check = time.monotonic() - 1.0
+
+            with (
+                mock.patch.object(pm, "stop") as m_stop,
+                mock.patch.object(pm, "start_sleep_proxy") as m_sleep,
+            ):
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and not m_sleep.called:
+                    time.sleep(0.05)
+                self.assertTrue(m_stop.called)
+                self.assertTrue(m_sleep.called)
+        finally:
+            pm.shutdown(timeout=1.0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -53,6 +53,20 @@
           </svg>
           <span>Players</span>
         </button>
+        <button class="nav-item" type="button" data-view="addons">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 2l5 2.8v6.4L8 14l-5-2.8V4.8L8 2z"></path>
+            <path d="M3 4.8L8 7.6l5-2.8M8 7.6V14"></path>
+          </svg>
+          <span>Addons</span>
+        </button>
+        <button class="nav-item" type="button" data-view="remote">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4.5" y="1.5" width="7" height="13" rx="1.5"></rect>
+            <path d="M7.2 12h1.6"></path>
+          </svg>
+          <span>Phone Remote</span>
+        </button>
         <button class="nav-item" type="button" data-view="hardware">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="4" y="4" width="8" height="8" rx="1"></rect>
@@ -263,6 +277,145 @@
               <button class="btn btn-primary" type="submit">Add</button>
             </form>
             <div id="wl-list" class="list-rows"></div>
+          </div>
+        </section>
+
+        <!-- ADDONS -->
+        <section id="view-addons" class="view hidden">
+          <div class="notice">
+            Paper and Folia servers load plugins (<span class="mono">plugins/</span>). Fabric and NeoForge servers load mods (<span class="mono">mods/</span>). Modrinth <span class="mono">.mrpack</span> archives auto-download server files with SHA-512 verification.
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Import Local File</span>
+            </div>
+            <div class="form-stack">
+              <div class="inline-form inline-form-plain">
+                <input id="addon-file" class="input" type="file" accept=".jar,.mrpack,.zip">
+                <select id="addon-target" class="select">
+                  <option value="auto">Auto-detect</option>
+                  <option value="plugins">Plugin (plugins/)</option>
+                  <option value="mods">Mod (mods/)</option>
+                  <option value="datapacks">Datapack</option>
+                </select>
+                <button id="addon-import-btn" class="btn btn-primary" type="button">Import File</button>
+              </div>
+              <form id="addon-path-form" class="inline-form inline-form-plain">
+                <input id="addon-local-path" class="input mono" type="text" placeholder="Or paste local path for large packs (>32 MB)" autocomplete="off">
+                <button class="btn btn-secondary" type="submit">Import Path</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Search Modrinth</span>
+            </div>
+            <form id="addon-search-form" class="inline-form">
+              <input id="addon-search-q" class="input" type="text" placeholder="Search plugins, mods, or optimizers" autocomplete="off">
+              <select id="addon-search-loader" class="select">
+                <option value="paper">Paper</option>
+                <option value="folia">Folia</option>
+                <option value="fabric">Fabric</option>
+                <option value="neoforge">NeoForge</option>
+                <option value="datapack">Datapack</option>
+              </select>
+              <input id="addon-search-ver" class="input mono input-ver" type="text" value="1.21.4" aria-label="Minecraft version">
+              <button id="addon-search-btn" class="btn btn-primary" type="submit">Search</button>
+            </form>
+            <div id="addon-curated-row" class="pill-row"></div>
+            <div id="addon-search-results" class="list-rows">
+              <div class="list-empty">Search Modrinth or click a quick pick above.</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Installed Plugins</span>
+              <button id="addon-refresh-btn" class="btn btn-compact btn-secondary" type="button">Refresh</button>
+            </div>
+            <div id="addons-plugins-list" class="list-rows"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Installed Mods</span>
+            </div>
+            <div id="addons-mods-list" class="list-rows"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Installed Datapacks</span>
+            </div>
+            <div id="addons-datapacks-list" class="list-rows"></div>
+          </div>
+        </section>
+
+        <!-- PHONE REMOTE -->
+        <section id="view-remote" class="view hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Headless Background Phone Host</span>
+              <span id="remote-status-badge" class="badge badge-subtle">Stopped</span>
+            </div>
+            <div class="kv-list">
+              <div class="kv-row">
+                <span class="kv-key">Phone URL (Wi-Fi / Tailscale)</span>
+                <div class="row-actions">
+                  <span id="remote-url" class="kv-val mono">—</span>
+                  <button id="remote-copy-url" class="btn btn-compact btn-secondary" type="button">Copy</button>
+                </div>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Access PIN</span>
+                <div class="row-actions">
+                  <span id="remote-pin" class="kv-val mono">Hidden</span>
+                  <button id="remote-reveal-pin" class="btn btn-compact btn-secondary" type="button">Reveal</button>
+                  <button id="remote-copy-pin" class="btn btn-compact btn-secondary" type="button">Copy</button>
+                  <button id="remote-rotate-pin" class="btn btn-compact btn-secondary" type="button">New PIN</button>
+                </div>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Background PID</span>
+                <span id="remote-pid" class="kv-val mono">—</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Auto-Sleep When Empty</span>
+                <select id="remote-idle-select" class="select">
+                  <option value="5">5 minutes</option>
+                  <option value="10" selected>10 minutes</option>
+                  <option value="15">15 minutes</option>
+                  <option value="30">30 minutes</option>
+                  <option value="0">Off</option>
+                </select>
+              </div>
+            </div>
+            <div class="panel-actions">
+              <button id="remote-start-btn" class="btn btn-primary" type="button">Start Background Phone Mode</button>
+              <button id="remote-stop-btn" class="btn btn-danger" type="button" disabled>Stop Background Mode</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">How It Works</span>
+            </div>
+            <div class="kv-list">
+              <div class="kv-row">
+                <span class="kv-key">1. Start Background Mode</span>
+                <span class="kv-val muted">Runs silently with no console window or taskbar entry.</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">2. Close This Window</span>
+                <span class="kv-val muted">Anyone can use this PC normally with nothing on screen.</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">3. Control From Your Phone</span>
+                <span class="kv-val muted">Start, Eco-Start, Sleep (~10 MB), or Stop (0 MB RAM) anytime.</span>
+              </div>
+            </div>
           </div>
         </section>
 

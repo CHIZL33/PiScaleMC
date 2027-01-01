@@ -922,6 +922,59 @@ select:focus-visible {
   max-width: 100%;
 }
 
+.input-ver {
+  width: 84px;
+  flex-shrink: 0;
+}
+
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.inline-form-plain {
+  padding: 0;
+  border-bottom: none;
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.addon-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.addon-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.addon-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-hairline);
+}
+
 @media (max-width: 920px) {
   .sidebar {
     width: 176px;

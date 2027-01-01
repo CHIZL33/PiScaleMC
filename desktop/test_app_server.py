@@ -372,13 +372,64 @@ class TestDesktopAppServer(unittest.TestCase):
         self.assertIn("renderTpsSparkline", js)
 
         # AS-10: Zero shell=True in desktop Python source files
-        for py_file in (DESKTOP_DIR / "app_server.py", DESKTOP_DIR / "PiScaleMC.pyw"):
+        for py_file in (
+            DESKTOP_DIR / "app_server.py",
+            DESKTOP_DIR / "PiScaleMC.pyw",
+            DESKTOP_DIR / "background_remote.py",
+        ):
             tree = ast.parse(py_file.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call):
                     for kw in node.keywords:
                         if kw.arg == "shell" and isinstance(kw.value, ast.Constant):
                             self.assertFalse(kw.value.value, f"shell=True found in {py_file.name}")
+
+    def test_addons_import_toggle_remove_and_remote_status(self) -> None:
+        import base64
+        import io
+        import zipfile
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("plugin.yml", "name: TestAddon\nversion: 2.1.0\n")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        headers = {"X-PiScale-CSRF": self.csrf}
+
+        s_imp, _, b_imp = _http_request(
+            f"{self.base_url}/api/addons/import",
+            method="POST",
+            headers=headers,
+            body={"filename": "TestAddon.jar", "content_b64": b64, "target_kind": "auto"},
+        )
+        self.assertEqual(s_imp, 200)
+        d_imp = json.loads(b_imp)
+        self.assertEqual(d_imp["kind"], "plugins")
+        self.assertEqual(len(d_imp["addons"]["plugins"]), 1)
+
+        s_tog, _, b_tog = _http_request(
+            f"{self.base_url}/api/addons/toggle",
+            method="POST",
+            headers=headers,
+            body={"kind": "plugins", "filename": "TestAddon.jar", "enabled": False},
+        )
+        self.assertEqual(s_tog, 200)
+        self.assertFalse(json.loads(b_tog)["addons"]["plugins"][0]["enabled"])
+
+        s_rm, _, b_rm = _http_request(
+            f"{self.base_url}/api/addons/remove",
+            method="POST",
+            headers=headers,
+            body={"kind": "plugins", "filename": "TestAddon.jar.disabled"},
+        )
+        self.assertEqual(s_rm, 200)
+        self.assertEqual(len(json.loads(b_rm)["addons"]["plugins"]), 0)
+
+        s_rem, _, b_rem = _http_request(f"{self.base_url}/api/remote/status")
+        self.assertEqual(s_rem, 200)
+        rem = json.loads(b_rem)
+        self.assertFalse(rem["running"])
+        self.assertIn("url", rem)
+        self.assertIn("lan_ip", rem)
 
 
 if __name__ == "__main__":

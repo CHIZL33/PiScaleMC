@@ -23,6 +23,7 @@ import ipaddress
 import json
 import os
 import secrets
+import socket
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,11 @@ from urllib.parse import urlparse
 
 LAUNCHER_DIR = Path(__file__).resolve().parent
 REPO_ROOT = LAUNCHER_DIR.parent
+
+if str(LAUNCHER_DIR) not in sys.path:
+    sys.path.insert(0, str(LAUNCHER_DIR))
+
+from process_runner import ProcessManager, _read_server_port  # noqa: E402
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
@@ -89,15 +95,24 @@ INDEX_HTML = """<!DOCTYPE html>
   .metric .val { font-size: 1.15rem; font-weight: 700; margin-top: 2px; word-break: break-word; }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
   .row:last-child { border-bottom: none; }
+  .power-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .state-pill {
+    display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem;
+    font-weight: 700; letter-spacing: 0.03em; background: #334155; color: var(--text);
+  }
+  .state-pill.run { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+  .state-pill.sleep { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+  .power-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   input[type="password"], select {
     background: #0f172a; color: var(--text); border: 1px solid var(--border);
     border-radius: 8px; padding: 10px 12px; font-size: 1rem; width: 100%;
   }
   button {
     background: var(--accent); color: #052e16; border: none; border-radius: 8px;
-    padding: 10px 14px; font-weight: 700; font-size: 0.92rem; cursor: pointer; min-width: 88px;
+    padding: 12px 14px; font-weight: 700; font-size: 0.92rem; cursor: pointer; min-width: 88px;
   }
   button.secondary { background: #334155; color: var(--text); }
+  button.warn { background: var(--warn); color: #1c1917; }
   button.danger { background: var(--danger); color: #fff; }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   .msg { font-size: 0.85rem; margin-top: 8px; min-height: 1.2em; color: var(--muted); }
@@ -121,6 +136,30 @@ INDEX_HTML = """<!DOCTYPE html>
   </div>
 
   <div id="panel" class="hidden">
+    <div class="card">
+      <div class="power-head">
+        <h2 style="margin:0;">Power &amp; RAM Control</h2>
+        <span id="power-badge" class="state-pill">STOPPED (0 MB)</span>
+      </div>
+      <div class="power-grid">
+        <button id="pw-start" type="button">Start</button>
+        <button id="pw-eco" class="secondary" type="button">Eco Start</button>
+        <button id="pw-sleep" class="warn" type="button">Sleep (~10 MB)</button>
+        <button id="pw-stop" class="danger" type="button">Stop (Free RAM)</button>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <span>Auto-Sleep When Empty</span>
+        <select id="idle-select" aria-label="Auto-sleep timeout" style="max-width:140px;">
+          <option value="0">Off</option>
+          <option value="5">5 min</option>
+          <option value="10">10 min</option>
+          <option value="15">15 min</option>
+          <option value="30">30 min</option>
+        </select>
+      </div>
+      <div id="power-msg" class="msg"></div>
+    </div>
+
     <div class="card">
       <h2>Live Telemetry</h2>
       <div class="grid">
@@ -171,6 +210,7 @@ INDEX_HTML = """<!DOCTYPE html>
   "use strict";
   var sessionPin = "";
   var currentProps = {};
+  var pollTimer = null;
 
   function el(id) { return document.getElementById(id); }
 
@@ -188,7 +228,51 @@ INDEX_HTML = """<!DOCTYPE html>
     return h;
   }
 
+  function stopPolling() {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    pollTimer = window.setInterval(function () {
+      if (!sessionPin) { return; }
+      fetchStatus().then(renderStatus).catch(function () {});
+    }, 5000);
+  }
+
+  function renderProcess(p) {
+    var proc = p || {};
+    var badge = el("power-badge");
+    var running = Boolean(proc.running);
+    var mode = proc.mode || "idle";
+    if (running && mode === "server") {
+      badge.textContent = proc.eco_mode ? "ECO RUNNING" : "RUNNING";
+      badge.className = "state-pill run";
+    } else if (running && mode === "sleep-proxy") {
+      badge.textContent = "SLEEPING (~10 MB)";
+      badge.className = "state-pill sleep";
+    } else {
+      badge.textContent = "STOPPED (0 MB)";
+      badge.className = "state-pill";
+    }
+    el("pw-start").disabled = running;
+    el("pw-eco").disabled = running;
+    el("pw-sleep").disabled = running && mode === "sleep-proxy";
+    el("pw-stop").disabled = !running;
+    if (proc.idle_hibernate_minutes !== undefined) {
+      var val = String(proc.idle_hibernate_minutes);
+      var sel = el("idle-select");
+      if (sel.querySelector("option[value='" + val + "']")) {
+        sel.value = val;
+      }
+    }
+  }
+
   function renderStatus(data) {
+    renderProcess(data.process);
     var t = data.telemetry || {};
     el("m-tps").textContent = t.tps !== undefined && t.tps !== null ? String(t.tps) : "--";
     el("m-temp").textContent = t.temp_c !== undefined && t.temp_c !== null ? String(t.temp_c) + " C" : "--";
@@ -220,6 +304,25 @@ INDEX_HTML = """<!DOCTYPE html>
     });
   }
 
+  function powerAction(payload, pendingMsg) {
+    setMsg("power-msg", pendingMsg || "Sending...", "");
+    return fetch("/api/power", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(payload)
+    }).then(function (res) {
+      return res.json().then(function (body) {
+        if (!res.ok) { throw new Error(body.error || ("HTTP " + res.status)); }
+        return body;
+      });
+    }).then(function (body) {
+      renderProcess(body.process);
+      setMsg("power-msg", body.message || "Updated.", "ok");
+    }).catch(function (err) {
+      setMsg("power-msg", err.message || "Action failed.", "err");
+    });
+  }
+
   function unlock() {
     var candidate = el("pin-input").value.trim();
     if (!candidate) {
@@ -233,6 +336,7 @@ INDEX_HTML = """<!DOCTYPE html>
       el("panel").classList.remove("hidden");
       setMsg("auth-msg", "", "");
       renderStatus(data);
+      startPolling();
     }).catch(function (err) {
       sessionPin = "";
       setMsg("auth-msg", err.message || "Unlock failed.", "err");
@@ -249,7 +353,7 @@ INDEX_HTML = """<!DOCTYPE html>
         if (!res.ok) { throw new Error(body.error || ("HTTP " + res.status)); }
         return body;
       });
-    }).then(function (body) {
+    }).then(function () {
       setMsg("ctrl-msg", "Saved " + key + "=" + value + " (restart to apply).", "ok");
       return fetchStatus().then(renderStatus);
     }).catch(function (err) {
@@ -261,12 +365,31 @@ INDEX_HTML = """<!DOCTYPE html>
   el("pin-input").addEventListener("keydown", function (ev) {
     if (ev.key === "Enter") { unlock(); }
   });
+  el("pw-start").addEventListener("click", function () {
+    powerAction({ action: "start" }, "Starting server...");
+  });
+  el("pw-eco").addEventListener("click", function () {
+    powerAction({ action: "start_eco" }, "Starting in Eco Low-RAM mode...");
+  });
+  el("pw-sleep").addEventListener("click", function () {
+    powerAction({ action: "sleep" }, "Switching to Sleep Proxy (~10 MB)...");
+  });
+  el("pw-stop").addEventListener("click", function () {
+    powerAction({ action: "stop" }, "Stopping server and freeing RAM...");
+  });
+  el("idle-select").addEventListener("change", function () {
+    powerAction(
+      { action: "set_idle_hibernate", minutes: Number(el("idle-select").value) },
+      "Updating auto-sleep timer..."
+    );
+  });
   el("refresh-btn").addEventListener("click", function () {
     fetchStatus().then(renderStatus).catch(function (err) {
       setMsg("ctrl-msg", err.message || "Refresh failed.", "err");
     });
   });
   el("lock-btn").addEventListener("click", function () {
+    stopPolling();
     sessionPin = "";
     el("panel").classList.add("hidden");
     el("auth-card").classList.remove("hidden");
@@ -305,6 +428,27 @@ INDEX_HTML = """<!DOCTYPE html>
 </body>
 </html>
 """
+
+
+def detect_lan_ip() -> str:
+    """Detect primary LAN IPv4 without sending any network packets."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("192.0.2.1", 80))
+        ip = sock.getsockname()[0]
+        if ip and not ip.startswith("127."):
+            return str(ip)
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    try:
+        resolved = socket.gethostbyname(socket.gethostname())
+        if resolved and not resolved.startswith("127."):
+            return str(resolved)
+    except OSError:
+        pass
+    return "127.0.0.1"
 
 
 def is_loopback_host(host: str) -> bool:
@@ -353,6 +497,21 @@ def _atomic_write_text(path: Path, content: str) -> None:
         except OSError:
             pass
         raise
+
+
+def load_or_create_pin_file(pin_file: Path, force_rotate: bool = False) -> str:
+    """Load an existing >=6-char PIN from pin_file, or generate and save one safely."""
+    if not force_rotate and pin_file.is_file():
+        existing = pin_file.read_text(encoding="utf-8", errors="replace").strip()
+        if len(existing) >= MIN_PIN_LENGTH:
+            return existing
+    new_pin = secrets.token_urlsafe(6)
+    _atomic_write_text(pin_file, new_pin + "\n")
+    try:
+        os.chmod(pin_file, 0o600)
+    except OSError:
+        pass
+    return new_pin
 
 
 def read_properties_map(path: Path) -> Dict[str, str]:
@@ -449,7 +608,6 @@ class RateLimiter:
             self._failures.pop(ip, None)
             self._last_touch.pop(ip, None)
         while len(self._last_touch) >= self.max_tracked_ips:
-            # Prefer evicting unlocked entries before actively locked ones.
             unlocked = [ip for ip in self._last_touch if ip not in self._locked_until]
             candidates = unlocked if unlocked else list(self._last_touch.keys())
             oldest = min(candidates, key=self._last_touch.get)  # type: ignore[arg-type]
@@ -498,7 +656,6 @@ def resolve_delta_manifest_path(server_dir: Path) -> Path:
     """Resolve plugins/PiScaleMC/delta-manifests/<world>.psdm matching config.yml."""
     props = read_properties_map(server_dir / "server.properties")
     level_name = props.get("level-name", "world").strip() or "world"
-    # Strip any path separators defensively.
     safe_world = Path(level_name).name or "world"
     return server_dir / "plugins" / "PiScaleMC" / "delta-manifests" / f"{safe_world}.psdm"
 
@@ -552,6 +709,8 @@ class AdminPanelState:
         telemetry_path: Optional[Path] = None,
         backup_runner: Optional[Callable[[Path], Tuple[bool, str]]] = None,
         rate_limiter: Optional[RateLimiter] = None,
+        process_manager: Optional[ProcessManager] = None,
+        idle_hibernate_minutes: int = 0,
     ) -> None:
         self.server_dir = server_dir
         self._pin_bytes = pin.encode("utf-8")
@@ -560,6 +719,11 @@ class AdminPanelState:
         self.backup_runner = backup_runner or default_backup_runner
         self.rate_limiter = rate_limiter or RateLimiter()
         self.backup_lock = threading.Lock()
+        self.procs = process_manager or ProcessManager(
+            server_dir,
+            idle_hibernate_minutes=idle_hibernate_minutes,
+            telemetry_path=self.telemetry_path,
+        )
 
     def verify_pin(self, candidate: str) -> bool:
         return hmac.compare_digest(candidate.encode("utf-8"), self._pin_bytes)
@@ -577,7 +741,11 @@ class AdminPanelState:
             telemetry = normalize_telemetry({})
         props = read_properties_map(self.properties_path)
         filtered = {k: props[k] for k in sorted(ALLOWED_PROPERTY_KEYS) if k in props}
-        return {"telemetry": telemetry, "properties": filtered}
+        return {
+            "telemetry": telemetry,
+            "properties": filtered,
+            "process": self.procs.status(),
+        }
 
 
 def _extract_pin_header(headers: Any) -> str:
@@ -731,6 +899,43 @@ def make_handler(state: AdminPanelState) -> type[BaseHTTPRequestHandler]:
                 return
             if not self._require_auth(count_missing=True):
                 return
+            if path == "/api/power":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                action = str(body.get("action", "")).strip().lower()
+                try:
+                    if action == "start":
+                        proc = state.procs.start_server(eco_mode=False)
+                        msg = "Server started."
+                    elif action == "start_eco":
+                        proc = state.procs.start_server(eco_mode=True)
+                        msg = "Server started in Eco Low-RAM mode."
+                    elif action == "stop":
+                        proc = state.procs.stop()
+                        msg = "Server stopped and RAM freed."
+                    elif action == "sleep":
+                        cur = state.procs.status()
+                        if cur.get("running") and cur.get("mode") == "server":
+                            state.procs.stop()
+                        port = _read_server_port(state.server_dir)
+                        proc = state.procs.start_sleep_proxy(port=port, bedrock_port=19132)
+                        msg = "Sleep Proxy active (~10 MB RAM)."
+                    elif action == "set_idle_hibernate":
+                        raw_min = body.get("minutes")
+                        if isinstance(raw_min, bool) or not isinstance(raw_min, int):
+                            raise ValueError("minutes must be an integer between 0 and 240.")
+                        saved = state.procs.set_idle_hibernate(raw_min)
+                        proc = state.procs.status()
+                        msg = f"Auto-sleep set to {saved} min." if saved > 0 else "Auto-sleep turned off."
+                    else:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Unknown power action {action!r}."})
+                        return
+                except (ValueError, FileNotFoundError, RuntimeError, OSError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, {"ok": True, "message": msg, "process": proc})
+                return
             if path == "/api/properties":
                 body = self._read_json_body()
                 if body is None:
@@ -776,6 +981,8 @@ def create_server(
     allow_lan: bool = False,
     telemetry_path: Optional[Path] = None,
     backup_runner: Optional[Callable[[Path], Tuple[bool, str]]] = None,
+    process_manager: Optional[ProcessManager] = None,
+    idle_hibernate_minutes: int = 0,
 ) -> Tuple[ThreadingHTTPServer, str, AdminPanelState]:
     resolved_pin = validate_bind_config(host, allow_lan, pin)
     resolved_dir = server_dir or (REPO_ROOT / "local-server")
@@ -784,6 +991,8 @@ def create_server(
         pin=resolved_pin,
         telemetry_path=telemetry_path,
         backup_runner=backup_runner,
+        process_manager=process_manager,
+        idle_hibernate_minutes=idle_hibernate_minutes,
     )
     httpd = ThreadingHTTPServer((host, port), make_handler(state))
     return httpd, resolved_pin, state
@@ -803,6 +1012,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Host control PIN (>= 6 chars; defaults to PISCALEMC_ADMIN_PIN or random loopback PIN)",
     )
     parser.add_argument(
+        "--pin-file",
+        type=Path,
+        default=None,
+        help="Load or auto-generate a persistent PIN stored in this file",
+    )
+    parser.add_argument(
+        "--pid-file",
+        type=Path,
+        default=None,
+        help="Write daemon PID to this file while running and remove on clean exit",
+    )
+    parser.add_argument(
+        "--idle-hibernate",
+        type=int,
+        default=0,
+        help="Auto-hibernate server to sleep-proxy after N empty minutes (0=off)",
+    )
+    parser.add_argument(
         "--allow-lan",
         action="store_true",
         help="Explicitly allow binding to a non-loopback address (requires >= 6-char PIN)",
@@ -813,22 +1040,30 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     pin = args.pin if args.pin is not None else os.environ.get("PISCALEMC_ADMIN_PIN")
+    if not pin and args.pin_file is not None:
+        pin = load_or_create_pin_file(args.pin_file)
     try:
-        httpd, resolved_pin, _ = create_server(
+        httpd, resolved_pin, state = create_server(
             host=args.host,
             port=args.port,
             server_dir=args.server_dir,
             pin=pin,
             allow_lan=args.allow_lan,
             telemetry_path=args.telemetry,
+            idle_hibernate_minutes=args.idle_hibernate,
         )
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
+    if args.pid_file is not None:
+        _atomic_write_text(args.pid_file, f"{os.getpid()}\n")
+
     actual_host, actual_port = httpd.server_address[0], httpd.server_address[1]
+    lan_ip = detect_lan_ip()
     print(f"[PiScaleMC AdminPanel] Listening on http://{actual_host}:{actual_port}/", flush=True)
     if not is_loopback_host(args.host):
+        print(f"[PiScaleMC AdminPanel] Phone URL (LAN): http://{lan_ip}:{actual_port}/", flush=True)
         print(
             "[PiScaleMC AdminPanel] WARNING: Serving plaintext HTTP on a non-loopback interface! "
             "Use Tailscale, WireGuard, or an HTTPS reverse proxy when accessing over untrusted networks.",
@@ -841,7 +1076,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except KeyboardInterrupt:
         print("\n[PiScaleMC AdminPanel] Stopped by user.", flush=True)
     finally:
+        state.procs.shutdown(timeout=5.0)
         httpd.server_close()
+        if args.pid_file is not None:
+            try:
+                args.pid_file.unlink(missing_ok=True)
+            except OSError:
+                pass
     return 0
 
 

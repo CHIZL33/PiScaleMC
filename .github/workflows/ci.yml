@@ -73,6 +73,9 @@ jobs:
       - name: Run launcher & hardware protocol unit tests
         run: python3 -m unittest discover -s launcher -p "test_*.py" -v
 
+      - name: Run desktop app & anti-slop unit tests
+        run: python3 -m unittest discover -s desktop -p "test_*.py" -v
+
       - name: Check deploy & launcher shell script syntax
         run: |
           bash -n deploy/setup-pi.sh

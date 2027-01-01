@@ -6,27 +6,29 @@ Origin / Sec-Fetch-Site validation, strict CSP (script-src 'self', zero
 'unsafe-inline'), nosniff, zero shell=True subprocesses, and bounded request
 body draining on error responses for clean Windows TCP behavior.
 
-Reuses launcher/manage_server.py and launcher/hardware_protocol.py directly.
+Reuses launcher/manage_server.py, launcher/hardware_protocol.py,
+launcher/process_runner.py, launcher/addon_manager.py, and
+desktop/background_remote.py directly.
 """
 
 from __future__ import annotations
 
 import argparse
-import collections
+import base64
+import binascii
 import hmac
 import ipaddress
 import json
-import os
 import secrets
-import shutil
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, urlparse
 
 DESKTOP_DIR = Path(__file__).resolve().parent
@@ -34,17 +36,26 @@ REPO_ROOT = DESKTOP_DIR.parent
 LAUNCHER_DIR = REPO_ROOT / "launcher"
 UI_DIR = DESKTOP_DIR / "ui"
 
-if str(LAUNCHER_DIR) not in sys.path:
-    sys.path.insert(0, str(LAUNCHER_DIR))
+for _p in (LAUNCHER_DIR, DESKTOP_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
+import addon_manager as am  # noqa: E402
+import background_remote as bg  # noqa: E402
 import hardware_protocol as hp  # noqa: E402
 import manage_server as ms  # noqa: E402
+from process_runner import (  # noqa: E402
+    CONSOLE_RING_MAX,
+    MAX_CMD_LENGTH,
+    ConsoleBuffer,
+    ProcessManager,
+    sanitize_console_command,
+)
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8790
 MAX_REQUEST_BODY_BYTES = 65536
-CONSOLE_RING_MAX = 2000
-MAX_CMD_LENGTH = 256
+MAX_ADDON_UPLOAD_BODY_BYTES = 45 * 1024 * 1024
 
 CSP_HEADER = (
     "default-src 'self'; "
@@ -127,254 +138,6 @@ def validate_setting_value(key: str, raw_value: Any) -> str:
             raise ValueError("level-name must be a valid directory name.")
         return safe
     return val
-
-
-def sanitize_console_command(raw_cmd: str) -> str:
-    cmd = raw_cmd.strip()
-    if not cmd:
-        raise ValueError("Command cannot be empty.")
-    if len(cmd) > MAX_CMD_LENGTH:
-        raise ValueError(f"Command exceeds maximum length ({MAX_CMD_LENGTH} chars).")
-    if any(ch in cmd for ch in ("\r", "\n", "\x00")):
-        raise ValueError("Command cannot contain newlines or NUL bytes.")
-    return cmd
-
-
-class ConsoleBuffer:
-    """Thread-safe monotonic ring buffer for stdout/stderr lines."""
-
-    def __init__(self, maxlen: int = CONSOLE_RING_MAX) -> None:
-        self._lock = threading.Lock()
-        self._lines: Deque[Dict[str, Any]] = collections.deque(maxlen=maxlen)
-        self._next_seq = 1
-
-    def append(self, text: str, stream: str = "stdout") -> int:
-        with self._lock:
-            seq = self._next_seq
-            self._next_seq += 1
-            self._lines.append({
-                "seq": seq,
-                "ts": time.strftime("%H:%M:%S"),
-                "stream": stream,
-                "line": text.rstrip("\r\n"),
-            })
-            return seq
-
-    def since(self, seq: int = 0) -> Tuple[List[Dict[str, Any]], int]:
-        with self._lock:
-            items = [item for item in self._lines if item["seq"] > seq]
-            return items, self._next_seq - 1
-
-
-class ProcessManager:
-    """Manages a single child process (Minecraft server OR sleep proxy)."""
-
-    def __init__(self, server_dir: Path) -> None:
-        self.server_dir = server_dir
-        self._lock = threading.Lock()
-        self._proc: Optional[subprocess.Popen[str]] = None
-        self._mode: str = "idle"
-        self._started_at: Optional[float] = None
-        self._exit_code: Optional[int] = None
-        self._wake_pending: bool = False
-        self.console = ConsoleBuffer()
-
-    def _refresh_locked(self) -> Optional[bool]:
-        """Poll child process; return True if a sleep-proxy wake handoff should start the server."""
-        should_wake = False
-        if self._proc is not None:
-            rc = self._proc.poll()
-            if rc is not None:
-                prev_mode = self._mode
-                wake_flag = self._wake_pending
-                self._exit_code = int(rc)
-                self.console.append(f"[desktop] {prev_mode} exited with code {rc}", stream="system")
-                self._proc = None
-                self._mode = "idle"
-                self._started_at = None
-                self._wake_pending = False
-                if prev_mode == "sleep-proxy" and wake_flag and rc == 0:
-                    should_wake = True
-        return should_wake
-
-    def status(self) -> Dict[str, Any]:
-        should_wake = False
-        with self._lock:
-            should_wake = bool(self._refresh_locked())
-            if not should_wake:
-                running = self._proc is not None
-                uptime_sec = int(time.monotonic() - self._started_at) if (running and self._started_at is not None) else 0
-                return {
-                    "running": running,
-                    "mode": self._mode,
-                    "pid": self._proc.pid if running and self._proc is not None else None,
-                    "uptime_sec": uptime_sec,
-                    "last_exit_code": self._exit_code,
-                }
-        self._handle_sleep_proxy_wake()
-        with self._lock:
-            self._refresh_locked()
-            running = self._proc is not None
-            uptime_sec = int(time.monotonic() - self._started_at) if (running and self._started_at is not None) else 0
-            return {
-                "running": running,
-                "mode": self._mode,
-                "pid": self._proc.pid if running and self._proc is not None else None,
-                "uptime_sec": uptime_sec,
-                "last_exit_code": self._exit_code,
-            }
-
-    def _handle_sleep_proxy_wake(self) -> None:
-        self.console.append("[desktop] Sleep proxy wake received — starting Minecraft server...", stream="system")
-        try:
-            self.start_server()
-        except (FileNotFoundError, RuntimeError, OSError) as exc:
-            self.console.append(f"[desktop] Auto-wake failed: {exc}", stream="stderr")
-
-    def _reader_loop(self, proc: subprocess.Popen[str], pipe: Any, stream: str) -> None:
-        should_wake = False
-        try:
-            for line in iter(pipe.readline, ""):
-                if not line:
-                    break
-                if "[PiScaleMC SleepProxy] Wake triggered by " in line:
-                    with self._lock:
-                        if self._proc is proc and self._mode == "sleep-proxy":
-                            self._wake_pending = True
-                self.console.append(line, stream=stream)
-        except Exception:
-            pass
-        finally:
-            try:
-                pipe.close()
-            except OSError:
-                pass
-            with self._lock:
-                if self._proc is proc:
-                    should_wake = bool(self._refresh_locked())
-        if should_wake:
-            self._handle_sleep_proxy_wake()
-
-    def _spawn_locked(self, cmd: List[str], cwd: Path, mode: str) -> Dict[str, Any]:
-        self._refresh_locked()
-        if self._proc is not None:
-            raise RuntimeError(f"Already running ({self._mode}, pid={self._proc.pid}). Stop it first.")
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(cwd),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            bufsize=1,
-            shell=False,
-        )
-        self._proc = proc
-        self._mode = mode
-        self._started_at = time.monotonic()
-        self._exit_code = None
-        self.console.append(f"[desktop] Started {mode} (pid={proc.pid})", stream="system")
-        if proc.stdout is not None:
-            threading.Thread(target=self._reader_loop, args=(proc, proc.stdout, "stdout"), daemon=True).start()
-        if proc.stderr is not None:
-            threading.Thread(target=self._reader_loop, args=(proc, proc.stderr, "stderr"), daemon=True).start()
-        return {
-            "running": True,
-            "mode": mode,
-            "pid": proc.pid,
-            "uptime_sec": 0,
-            "last_exit_code": None,
-        }
-
-    def start_server(self) -> Dict[str, Any]:
-        jar = self.server_dir / "server.jar"
-        if not jar.is_file():
-            raise FileNotFoundError(
-                f"server.jar not found in {self.server_dir}. Place server.jar there or run setup first."
-            )
-        java_bin = shutil.which("java")
-        if not java_bin:
-            raise RuntimeError("Java 21 not found in PATH.")
-        hw = ms.get_hardware_info(self.server_dir)
-        heap = hw["recommended_heap"] if hw["recommended_heap"] != "unknown" else "2G"
-        cmd = [
-            java_bin,
-            f"-Xms{heap}",
-            f"-Xmx{heap}",
-            "-XX:+UseG1GC",
-            "-XX:+ParallelRefProcEnabled",
-            "-XX:MaxGCPauseMillis=200",
-            "-XX:+DisableExplicitGC",
-            "-jar",
-            "server.jar",
-            "nogui",
-        ]
-        with self._lock:
-            return self._spawn_locked(cmd, cwd=self.server_dir, mode="server")
-
-    def start_sleep_proxy(self, port: int = 25565, bedrock_port: Optional[int] = 19132) -> Dict[str, Any]:
-        if not (1 <= port <= 65535):
-            raise ValueError(f"Java TCP port must be between 1 and 65535 (got {port}).")
-        if bedrock_port is not None and not (1 <= bedrock_port <= 65535):
-            raise ValueError(f"Bedrock UDP port must be between 1 and 65535 (got {bedrock_port}).")
-        proxy_script = LAUNCHER_DIR / "sleep_proxy.py"
-        if not proxy_script.is_file():
-            raise FileNotFoundError("launcher/sleep_proxy.py not found.")
-        cmd = [sys.executable, str(proxy_script), "--port", str(port)]
-        if bedrock_port is not None:
-            cmd.extend(["--bedrock-port", str(bedrock_port)])
-        with self._lock:
-            self._wake_pending = False
-            return self._spawn_locked(cmd, cwd=REPO_ROOT, mode="sleep-proxy")
-
-    def send_command(self, raw_cmd: str) -> str:
-        cmd = sanitize_console_command(raw_cmd)
-        with self._lock:
-            self._refresh_locked()
-            if self._proc is None or self._mode != "server" or self._proc.stdin is None:
-                raise RuntimeError("Server is not running.")
-            try:
-                self._proc.stdin.write(cmd + "\n")
-                self._proc.stdin.flush()
-            except OSError as exc:
-                raise RuntimeError(f"Failed to send command: {exc}") from exc
-        self.console.append(f"> {cmd}", stream="stdin")
-        return cmd
-
-    def stop(self, timeout: float = 8.0) -> Dict[str, Any]:
-        with self._lock:
-            self._refresh_locked()
-            proc = self._proc
-            mode = self._mode
-        if proc is None:
-            return self.status()
-        if mode == "server" and proc.stdin is not None:
-            try:
-                proc.stdin.write("stop\n")
-                proc.stdin.flush()
-            except OSError:
-                pass
-        else:
-            try:
-                proc.terminate()
-            except OSError:
-                pass
-        try:
-            proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            try:
-                proc.terminate()
-                proc.wait(timeout=3.0)
-            except (OSError, subprocess.TimeoutExpired):
-                try:
-                    proc.kill()
-                except OSError:
-                    pass
-        with self._lock:
-            self._refresh_locked()
-        return self.status()
 
 
 def read_telemetry(telemetry_path: Path) -> Optional[Dict[str, Any]]:
@@ -521,7 +284,7 @@ class AppState:
         playit = self.get_cached_tunnel_info(refresh=False)
         return {
             "server_dir": str(self.server_dir),
-            "jar_exists": (self.server_dir / "server.jar").is_file(),
+            "jar_exists": (self.server_dir / "server.jar").is_file() or (self.server_dir / "fabric-server-launch.jar").is_file(),
             "eula_accepted": self._is_eula_accepted(),
             "process": self.procs.status(),
             "telemetry": read_telemetry(telemetry_path),
@@ -590,24 +353,24 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
         def _send_json(self, status: int, payload: Dict[str, Any]) -> None:
             self._send_bytes(status, "application/json; charset=utf-8", json.dumps(payload).encode("utf-8"))
 
-        def _drain_request_body(self) -> None:
+        def _drain_request_body(self, max_bytes: int = MAX_REQUEST_BODY_BYTES) -> None:
             """Drain bounded POST body so Windows clients read 403/401 JSON cleanly instead of RST."""
             length_raw = self.headers.get("Content-Length", "0")
             try:
                 length = int(length_raw)
             except ValueError:
                 return
-            if 0 < length <= MAX_REQUEST_BODY_BYTES:
+            if 0 < length <= max_bytes:
                 self.rfile.read(length)
 
-        def _read_json_body(self) -> Optional[Dict[str, Any]]:
+        def _read_json_body(self, max_bytes: int = MAX_REQUEST_BODY_BYTES) -> Optional[Dict[str, Any]]:
             length_raw = self.headers.get("Content-Length", "0")
             try:
                 length = int(length_raw)
             except ValueError:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length."})
                 return None
-            if length < 0 or length > MAX_REQUEST_BODY_BYTES:
+            if length < 0 or length > max_bytes:
                 self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "Request body too large."})
                 return None
             if length == 0:
@@ -681,6 +444,24 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 wl = ms._load_json_list(state.server_dir / "whitelist.json")
                 self._send_json(HTTPStatus.OK, {"ops": ops, "whitelist": wl})
                 return
+            if path == "/api/addons":
+                self._send_json(HTTPStatus.OK, am.list_addons(state.server_dir))
+                return
+            if path == "/api/addons/search":
+                qs = parse_qs(parsed.query)
+                q = (qs.get("q") or [""])[0]
+                loader = (qs.get("loader") or ["paper"])[0]
+                version = (qs.get("version") or ["1.21.4"])[0]
+                try:
+                    results = am.search_modrinth(query=q, loader=loader, mc_version=version)
+                except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": f"Modrinth search failed: {exc}"})
+                    return
+                self._send_json(HTTPStatus.OK, results)
+                return
+            if path == "/api/remote/status":
+                self._send_json(HTTPStatus.OK, bg.get_remote_status(state.server_dir))
+                return
             if path == "/api/backups":
                 self._send_json(HTTPStatus.OK, list_backups(state.server_dir))
                 return
@@ -695,17 +476,18 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
+            drain_limit = MAX_ADDON_UPLOAD_BODY_BYTES if path == "/api/addons/import" else MAX_REQUEST_BODY_BYTES
             if not state.is_allowed_host_header(self.headers.get("Host")):
-                self._drain_request_body()
+                self._drain_request_body(drain_limit)
                 self._send_json(HTTPStatus.FORBIDDEN, {"error": "Invalid Host header."})
                 return
             if not _check_same_origin(self.headers):
-                self._drain_request_body()
+                self._drain_request_body(drain_limit)
                 self._send_json(HTTPStatus.FORBIDDEN, {"error": "Cross-origin POST rejected."})
                 return
             csrf = str(self.headers.get("X-PiScale-CSRF") or "").strip()
             if not state.verify_csrf(csrf):
-                self._drain_request_body()
+                self._drain_request_body(drain_limit)
                 self._send_json(HTTPStatus.FORBIDDEN, {"error": "Invalid or missing CSRF token."})
                 return
 
@@ -812,6 +594,130 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 })
                 return
 
+            if path == "/api/addons/import":
+                body = self._read_json_body(max_bytes=MAX_ADDON_UPLOAD_BODY_BYTES)
+                if body is None:
+                    return
+                target_kind = str(body.get("target_kind", "auto"))
+                file_path_raw = body.get("file_path")
+                content_b64 = body.get("content_b64")
+                try:
+                    if file_path_raw:
+                        res = am.import_local_addon(state.server_dir, str(file_path_raw), target_kind=target_kind)
+                    elif content_b64 is not None:
+                        filename = str(body.get("filename", ""))
+                        try:
+                            raw_bytes = base64.b64decode(str(content_b64), validate=True)
+                        except (binascii.Error, ValueError) as exc:
+                            raise ValueError(f"Invalid base64 upload data: {exc}") from exc
+                        if len(raw_bytes) > am.MAX_UPLOAD_BYTES:
+                            raise ValueError(
+                                f"Uploaded file exceeds {am.MAX_UPLOAD_BYTES // (1024 * 1024)} MB browser limit. "
+                                "Use the local file path box for large modpacks."
+                            )
+                        res = am.import_addon_bytes(state.server_dir, filename, raw_bytes, target_kind=target_kind)
+                    else:
+                        raise ValueError("Provide either 'file_path' or 'content_b64' + 'filename'.")
+                except (FileNotFoundError, ValueError, OSError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                except (urllib.error.URLError, TimeoutError) as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": f"Modpack download failed: {exc}"})
+                    return
+                res["addons"] = am.list_addons(state.server_dir)
+                self._send_json(HTTPStatus.OK, res)
+                return
+
+            if path == "/api/addons/toggle":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                try:
+                    res = am.toggle_addon(
+                        state.server_dir,
+                        str(body.get("kind", "")),
+                        str(body.get("filename", "")),
+                        bool(body.get("enabled", True)),
+                    )
+                except (FileNotFoundError, ValueError, OSError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                res["addons"] = am.list_addons(state.server_dir)
+                self._send_json(HTTPStatus.OK, res)
+                return
+
+            if path == "/api/addons/remove":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                try:
+                    res = am.remove_addon(
+                        state.server_dir,
+                        str(body.get("kind", "")),
+                        str(body.get("filename", "")),
+                    )
+                except (FileNotFoundError, ValueError, OSError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                res["addons"] = am.list_addons(state.server_dir)
+                self._send_json(HTTPStatus.OK, res)
+                return
+
+            if path == "/api/addons/install":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                try:
+                    res = am.install_from_modrinth(
+                        state.server_dir,
+                        project_id=str(body.get("project_id", "")),
+                        loader=str(body.get("loader", "paper")),
+                        mc_version=str(body.get("mc_version", "1.21.4")),
+                    )
+                except (ValueError, OSError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": f"Modrinth install failed: {exc}"})
+                    return
+                res["addons"] = am.list_addons(state.server_dir)
+                self._send_json(HTTPStatus.OK, res)
+                return
+
+            if path == "/api/remote/start":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                port_raw = body.get("port", bg.DEFAULT_REMOTE_PORT)
+                idle_raw = body.get("idle_hibernate", bg.DEFAULT_IDLE_HIBERNATE_MIN)
+                if isinstance(port_raw, bool) or not str(port_raw).isdigit():
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid remote port."})
+                    return
+                if isinstance(idle_raw, bool) or not str(idle_raw).isdigit():
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid idle_hibernate minutes."})
+                    return
+                try:
+                    status = bg.start_background_remote(
+                        state.server_dir,
+                        port=int(port_raw),
+                        idle_hibernate_minutes=int(idle_raw),
+                    )
+                except (ValueError, FileNotFoundError, OSError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, status)
+                return
+
+            if path == "/api/remote/stop":
+                self._drain_request_body()
+                self._send_json(HTTPStatus.OK, bg.stop_background_remote(state.server_dir))
+                return
+
+            if path == "/api/remote/rotate-pin":
+                self._drain_request_body()
+                self._send_json(HTTPStatus.OK, bg.rotate_remote_pin(state.server_dir))
+                return
+
             if path == "/api/hardware/probe":
                 self._drain_request_body()
                 proto = state.get_hardware_summary(probe=True)
@@ -893,7 +799,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        state.procs.stop(timeout=5.0)
+        state.procs.shutdown(timeout=5.0)
         httpd.server_close()
     return 0
 

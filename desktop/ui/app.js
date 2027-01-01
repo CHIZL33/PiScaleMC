@@ -43,6 +43,8 @@
     console: "Console",
     settings: "Settings",
     players: "Players",
+    addons: "Addons",
+    remote: "Phone Remote",
     hardware: "Hardware",
     backups: "Backups",
     tunnel: "Tunnel",
@@ -55,7 +57,9 @@
     settingsLoaded: {},
     settingsDraft: {},
     pollTimer: null,
-    tpsHistory: []
+    tpsHistory: [],
+    remotePin: "",
+    remotePinRevealed: false
   };
 
   function el(id) {
@@ -526,6 +530,174 @@
     });
   }
 
+  function renderAddonRows(containerId, items, kind) {
+    var box = el(containerId);
+    clearNode(box);
+    if (!items || items.length === 0) {
+      box.appendChild(make("div", "list-empty", "None installed in " + kind + "/."));
+      return;
+    }
+    items.forEach(function (item) {
+      var row = make("div", "list-row");
+      var left = make("div", "addon-meta");
+      var head = make("div", "addon-head");
+      head.appendChild(make("span", "mono", item.name || item.filename));
+      if (item.version && item.version !== "unknown") {
+        head.appendChild(make("span", "badge badge-subtle mono", item.version));
+      }
+      if (item.loader && item.loader !== "unknown") {
+        head.appendChild(make("span", "badge badge-ok", item.loader));
+      }
+      if (!item.enabled) {
+        head.appendChild(make("span", "badge badge-warn", "Disabled"));
+      }
+      left.appendChild(head);
+      left.appendChild(make("div", "addon-desc mono", item.filename + "  (" + formatBytes(item.size_bytes) + ")"));
+      row.appendChild(left);
+
+      var actions = make("div", "row-actions");
+      var toggle = make("button", "btn btn-compact btn-secondary", item.enabled ? "Disable" : "Enable");
+      toggle.type = "button";
+      toggle.addEventListener("click", function () {
+        apiPost("/api/addons/toggle", {
+          kind: kind,
+          filename: item.filename,
+          enabled: !item.enabled
+        }).then(function (data) {
+          renderAddons(data.addons || {});
+          showNotice((item.enabled ? "Disabled " : "Enabled ") + item.filename + ".", "ok");
+        }).catch(function (err) {
+          showNotice(err.message, "error");
+        });
+      });
+      var rm = make("button", "btn btn-compact btn-danger", "Remove");
+      rm.type = "button";
+      rm.addEventListener("click", function () {
+        apiPost("/api/addons/remove", {
+          kind: kind,
+          filename: item.filename
+        }).then(function (data) {
+          renderAddons(data.addons || {});
+          showNotice("Removed " + item.filename + ".", "");
+        }).catch(function (err) {
+          showNotice(err.message, "error");
+        });
+      });
+      actions.appendChild(toggle);
+      actions.appendChild(rm);
+      row.appendChild(actions);
+      box.appendChild(row);
+    });
+  }
+
+  function renderAddons(data) {
+    renderAddonRows("addons-plugins-list", data.plugins || [], "plugins");
+    renderAddonRows("addons-mods-list", data.mods || [], "mods");
+    renderAddonRows("addons-datapacks-list", data.datapacks || [], "datapacks");
+
+    var curatedRow = el("addon-curated-row");
+    clearNode(curatedRow);
+    (data.curated || []).forEach(function (c) {
+      var btn = make("button", "btn btn-compact btn-secondary", c.name + " (" + c.loader + ")");
+      btn.type = "button";
+      btn.title = c.summary || "";
+      btn.addEventListener("click", function () {
+        el("addon-search-q").value = c.slug;
+        el("addon-search-loader").value = c.loader;
+        runAddonSearch();
+      });
+      curatedRow.appendChild(btn);
+    });
+  }
+
+  function loadAddons() {
+    return apiGet("/api/addons").then(renderAddons).catch(function (err) {
+      showNotice("Failed to load addons: " + err.message, "error");
+    });
+  }
+
+  function runAddonSearch() {
+    var q = el("addon-search-q").value.trim();
+    var loader = el("addon-search-loader").value;
+    var ver = el("addon-search-ver").value.trim() || "1.21.4";
+    var box = el("addon-search-results");
+    clearNode(box);
+    box.appendChild(make("div", "list-empty", "Searching Modrinth..."));
+    var url = "/api/addons/search?q=" + encodeURIComponent(q) + "&loader=" + encodeURIComponent(loader) + "&version=" + encodeURIComponent(ver);
+    return apiGet(url).then(function (data) {
+      clearNode(box);
+      var hits = data.hits || [];
+      if (hits.length === 0) {
+        box.appendChild(make("div", "list-empty", "No matching releases found for " + loader + " " + ver + "."));
+        return;
+      }
+      hits.forEach(function (hit) {
+        var row = make("div", "list-row");
+        var left = make("div", "addon-meta");
+        var head = make("div", "addon-head");
+        head.appendChild(make("span", null, hit.title));
+        head.appendChild(make("span", "badge badge-subtle mono", hit.project_type || loader));
+        head.appendChild(make("span", "muted mono", String(hit.downloads || 0) + " dl"));
+        left.appendChild(head);
+        left.appendChild(make("div", "addon-desc", hit.description || ""));
+        row.appendChild(left);
+
+        var inst = make("button", "btn btn-compact btn-primary", "Install");
+        inst.type = "button";
+        inst.addEventListener("click", function () {
+          inst.disabled = true;
+          inst.textContent = "Installing...";
+          apiPost("/api/addons/install", {
+            project_id: hit.slug || hit.project_id,
+            loader: loader,
+            mc_version: ver
+          }).then(function (res) {
+            renderAddons(res.addons || {});
+            showNotice(res.message || ("Installed " + hit.title + "."), "ok");
+            inst.textContent = "Installed";
+          }).catch(function (err) {
+            inst.disabled = false;
+            inst.textContent = "Install";
+            showNotice(err.message, "error");
+          });
+        });
+        row.appendChild(inst);
+        box.appendChild(row);
+      });
+    }).catch(function (err) {
+      clearNode(box);
+      box.appendChild(make("div", "list-empty", "Search failed: " + err.message));
+    });
+  }
+
+  function renderRemoteStatus(data) {
+    var badge = el("remote-status-badge");
+    var running = Boolean(data && data.running);
+    if (running) {
+      badge.className = "badge badge-ok";
+      badge.textContent = "Running in Background";
+    } else {
+      badge.className = "badge badge-subtle";
+      badge.textContent = "Stopped";
+    }
+    el("remote-url").textContent = (data && data.url) ? data.url : "—";
+    el("remote-pid").textContent = running && data.pid ? String(data.pid) : "—";
+    state.remotePin = (data && data.pin) ? String(data.pin) : "";
+    el("remote-pin").textContent = state.remotePin ? (state.remotePinRevealed ? state.remotePin : "••••••••") : "Generated on start";
+    el("remote-reveal-pin").textContent = state.remotePinRevealed ? "Hide" : "Reveal";
+    el("remote-start-btn").disabled = running;
+    el("remote-stop-btn").disabled = !running;
+    if (data && data.idle_hibernate_minutes !== undefined) {
+      el("remote-idle-select").value = String(data.idle_hibernate_minutes);
+    }
+  }
+
+  function loadRemoteStatus() {
+    return apiGet("/api/remote/status").then(renderRemoteStatus).catch(function (err) {
+      showNotice("Failed to load remote status: " + err.message, "error");
+    });
+  }
+
   function renderBackups(data) {
     var archBox = el("backup-archives");
     clearNode(archBox);
@@ -642,6 +814,16 @@
         { view: "backups", selector: ".nav-item[data-view='backups']", label: "Backups Tab", title: "Open Backups", desc: "Inspect your saved delta archives and PSDM dirty-chunk manifests." },
         { view: "backups", selector: "#backup-run-btn", label: "Run Backup", title: "Run Delta Backup", desc: "Click once to pack dirty chunks safely (locked against double-clicks)." },
         { view: "backups", selector: "#backup-archives", label: "Verify Archive", title: "Check Saved Archive", desc: "Every completed .tar.gz delta archive appears here with exact size and timestamp." }
+      ]
+    },
+    {
+      id: "addons-and-phone",
+      title: "Import Mods & Link Your Phone",
+      summary: "Add plugins/mods/.mrpack files and run headlessly in the background.",
+      steps: [
+        { view: "addons", selector: ".nav-item[data-view='addons']", label: "Addons Tab", title: "Open Addons", desc: "Import local .jar/.mrpack/.zip files or search Modrinth with SHA-512 verification." },
+        { view: "addons", selector: "#addon-search-form", label: "Search Mods", title: "Find Plugins or Mods", desc: "Pick Paper/Folia for plugins or Fabric/NeoForge for mods, then install in one click." },
+        { view: "remote", selector: "#remote-start-btn", label: "Phone Mode", title: "Start Background Remote", desc: "Launch silent phone controls with no taskbar icon and auto-sleep when empty." }
       ]
     }
   ];
@@ -976,6 +1158,8 @@
     if (viewName === "console") { pollConsole(); }
     if (viewName === "settings") { loadSettings(); }
     if (viewName === "players") { loadPlayers(); }
+    if (viewName === "addons") { loadAddons(); }
+    if (viewName === "remote") { loadRemoteStatus(); }
     if (viewName === "backups") { loadBackups(); }
     if (viewName === "tunnel") { loadTunnel(); }
     if (viewName === "guides") { loadGuides(); }
@@ -1079,6 +1263,122 @@
       el("wl-name").value = "";
       renderPlayers(data);
       showNotice("Updated whitelist.json.", "ok");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    });
+  });
+
+  // Addons
+  el("addon-refresh-btn").addEventListener("click", loadAddons);
+  el("addon-search-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    runAddonSearch();
+  });
+
+  el("addon-import-btn").addEventListener("click", function () {
+    var input = el("addon-file");
+    if (!input.files || !input.files[0]) {
+      showNotice("Pick a .jar, .mrpack, or .zip file first.", "warn");
+      return;
+    }
+    var file = input.files[0];
+    var targetKind = el("addon-target").value;
+    var btn = el("addon-import-btn");
+    btn.disabled = true;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var resStr = String(reader.result || "");
+      var comma = resStr.indexOf(",");
+      var b64 = comma >= 0 ? resStr.slice(comma + 1) : resStr;
+      apiPost("/api/addons/import", {
+        filename: file.name,
+        content_b64: b64,
+        target_kind: targetKind
+      }).then(function (data) {
+        input.value = "";
+        renderAddons(data.addons || {});
+        showNotice(data.message || "Imported addon.", "ok");
+      }).catch(function (err) {
+        showNotice(err.message, "error");
+      }).finally(function () {
+        btn.disabled = false;
+      });
+    };
+    reader.onerror = function () {
+      btn.disabled = false;
+      showNotice("Could not read selected file.", "error");
+    };
+    reader.readAsDataURL(file);
+  });
+
+  el("addon-path-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var p = el("addon-local-path").value.trim();
+    if (!p) { return; }
+    apiPost("/api/addons/import", {
+      file_path: p,
+      target_kind: el("addon-target").value
+    }).then(function (data) {
+      el("addon-local-path").value = "";
+      renderAddons(data.addons || {});
+      showNotice(data.message || "Imported addon from path.", "ok");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    });
+  });
+
+  // Phone Remote
+  el("remote-start-btn").addEventListener("click", function () {
+    el("remote-start-btn").disabled = true;
+    var idleMin = Number(el("remote-idle-select").value || 10);
+    apiPost("/api/remote/start", { port: 8787, idle_hibernate: idleMin }).then(function (data) {
+      state.remotePinRevealed = true;
+      renderRemoteStatus(data);
+      showNotice("Background Phone Mode started. You can close this window anytime.", "ok");
+    }).catch(function (err) {
+      el("remote-start-btn").disabled = false;
+      showNotice(err.message, "error");
+    });
+  });
+
+  el("remote-stop-btn").addEventListener("click", function () {
+    el("remote-stop-btn").disabled = true;
+    apiPost("/api/remote/stop", {}).then(function (data) {
+      renderRemoteStatus(data);
+      showNotice("Background Phone Mode stopped.", "");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    });
+  });
+
+  el("remote-reveal-pin").addEventListener("click", function () {
+    state.remotePinRevealed = !state.remotePinRevealed;
+    el("remote-pin").textContent = state.remotePin ? (state.remotePinRevealed ? state.remotePin : "••••••••") : "Generated on start";
+    el("remote-reveal-pin").textContent = state.remotePinRevealed ? "Hide" : "Reveal";
+  });
+
+  el("remote-copy-url").addEventListener("click", function () {
+    var u = el("remote-url").textContent || "";
+    if (navigator.clipboard && u && u !== "—") {
+      navigator.clipboard.writeText(u).then(function () {
+        showNotice("Copied phone URL.", "ok");
+      }).catch(function () {});
+    }
+  });
+
+  el("remote-copy-pin").addEventListener("click", function () {
+    if (navigator.clipboard && state.remotePin) {
+      navigator.clipboard.writeText(state.remotePin).then(function () {
+        showNotice("Copied access PIN.", "ok");
+      }).catch(function () {});
+    }
+  });
+
+  el("remote-rotate-pin").addEventListener("click", function () {
+    apiPost("/api/remote/rotate-pin", {}).then(function (data) {
+      state.remotePinRevealed = true;
+      renderRemoteStatus(data);
+      showNotice("Generated a new PIN.", "ok");
     }).catch(function (err) {
       showNotice(err.message, "error");
     });

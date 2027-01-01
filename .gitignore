@@ -39,6 +39,9 @@ benchmark/report*.md
 *.pem
 key.pem
 rcon.password
+.remote-pin
+*.pid
+remote-host.json
 
 # OS / Editor junk
 .DS_Store
