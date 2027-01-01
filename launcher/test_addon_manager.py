@@ -229,6 +229,128 @@ class TestAddonManager(unittest.TestCase):
                 download_fn=lambda _u: b"PK\x03\x04tampered",
             )
 
+    def test_mod_browser_facets_project_detail_and_version_install(self) -> None:
+        seen_urls: list[str] = []
+        mod_bytes = _make_zip_bytes({"fabric.mod.json": json.dumps({"id": "lithium", "name": "Lithium", "version": "0.14.2"})})
+        mod_sha = hashlib.sha512(mod_bytes).hexdigest()
+        mrpack_bytes = _make_zip_bytes({
+            "modrinth.index.json": json.dumps({
+                "name": "Fast Server Pack",
+                "versionId": "1.0",
+                "dependencies": {"minecraft": "1.21.4", "fabric-loader": "0.16.9"},
+                "files": [{
+                    "path": "mods/lithium.jar",
+                    "env": {"client": "required", "server": "required"},
+                    "hashes": {"sha512": mod_sha},
+                    "downloads": ["https://cdn.modrinth.com/data/lithium/lithium.jar"],
+                }],
+            }),
+        })
+        pack_sha = hashlib.sha512(mrpack_bytes).hexdigest()
+
+        def _fake_fetch(url: str):
+            seen_urls.append(url)
+            if "/search?" in url:
+                return {
+                    "total_hits": 42,
+                    "offset": 10,
+                    "limit": 10,
+                    "hits": [{
+                        "project_id": "pack123",
+                        "slug": "fast-pack",
+                        "title": "Fast Pack",
+                        "description": "Low-RAM Fabric pack",
+                        "author": "tester",
+                        "downloads": 12345,
+                        "project_type": "modpack",
+                        "categories": ["optimization"],
+                        "server_side": "required",
+                        "client_side": "optional",
+                        "latest_version": "ver1",
+                        "date_modified": "2027-01-01T00:00:00Z",
+                    }],
+                }
+            if url.endswith("/version/ver99"):
+                return {
+                    "id": "ver99",
+                    "files": [{
+                        "primary": True,
+                        "filename": "fast-pack-1.0.mrpack",
+                        "url": "https://cdn.modrinth.com/data/pack123/fast-pack-1.0.mrpack",
+                        "hashes": {"sha512": pack_sha},
+                    }],
+                }
+            if url.endswith("/project/fast-pack"):
+                return {
+                    "id": "pack123",
+                    "slug": "fast-pack",
+                    "title": "Fast Pack",
+                    "description": "Low-RAM Fabric pack",
+                    "project_type": "modpack",
+                    "server_side": "required",
+                    "client_side": "optional",
+                    "downloads": 12345,
+                    "license": {"id": "MIT"},
+                    "categories": ["optimization"],
+                }
+            if "/project/fast-pack/version" in url:
+                if "game_versions=" in url:
+                    return []  # trigger fallback to all versions
+                return [{
+                    "id": "ver99",
+                    "version_number": "1.0.0",
+                    "name": "Fast Pack 1.0",
+                    "version_type": "release",
+                    "game_versions": ["1.21.1"],
+                    "loaders": ["fabric"],
+                    "date_published": "2026-12-01T00:00:00Z",
+                    "files": [{"primary": True, "filename": "fast-pack-1.0.mrpack", "size": 1024}],
+                }]
+            return {}
+
+        res = am.search_modrinth(
+            query="",
+            loader="fabric",
+            mc_version="1.21.4",
+            limit=10,
+            project_type="modpack",
+            sort="updated",
+            category="optimization",
+            offset=10,
+            server_only=True,
+            fetch_fn=_fake_fetch,
+        )
+        self.assertEqual(res["total_hits"], 42)
+        self.assertEqual(res["project_type"], "modpack")
+        self.assertEqual(res["sort"], "updated")
+        self.assertEqual(res["offset"], 10)
+        self.assertIn("index=updated", seen_urls[0])
+        self.assertIn("offset=10", seen_urls[0])
+        self.assertIn("optimization", seen_urls[0])
+
+        detail = am.get_modrinth_project("fast-pack", loader="fabric", mc_version="1.21.4", project_type="modpack", fetch_fn=_fake_fetch)
+        self.assertEqual(detail["project"]["license"], "MIT")
+        self.assertFalse(detail["exact_version_match"])
+        self.assertEqual(detail["versions"][0]["version_id"], "ver99")
+
+        def _fake_dl(url: str) -> bytes:
+            return mrpack_bytes if url.endswith(".mrpack") else mod_bytes
+
+        inst = am.install_from_modrinth(
+            self.server_dir,
+            "fast-pack",
+            loader="fabric",
+            mc_version="1.21.4",
+            version_id="ver99",
+            project_type="modpack",
+            fetch_fn=_fake_fetch,
+            download_fn=_fake_dl,
+        )
+        self.assertTrue(inst["sha512_verified"])
+        self.assertEqual(inst["kind"], "modpack")
+        self.assertEqual(inst["imported_count"], 1)
+        self.assertTrue((self.server_dir / "mods" / "lithium.jar").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

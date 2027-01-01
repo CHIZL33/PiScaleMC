@@ -26,7 +26,18 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 MODRINTH_API_BASE = "https://api.modrinth.com/v2"
-USER_AGENT = "PiScaleMC/1.3.0 (https://github.com/CHIZL33/PiScaleMC)"
+USER_AGENT = "PiScaleMC/1.3.1 (https://github.com/CHIZL33/PiScaleMC)"
+ALLOWED_SORT_INDEXES = frozenset({"downloads", "relevance", "updated", "newest"})
+BROWSE_CATEGORIES = (
+    "optimization",
+    "worldgen",
+    "utility",
+    "management",
+    "adventure",
+    "technology",
+    "storage",
+    "equipment",
+)
 ALLOWED_DOWNLOAD_HOSTS = frozenset({
     "cdn.modrinth.com",
     "github.com",
@@ -591,38 +602,78 @@ def remove_addon(server_dir: Path, kind: str, filename: str) -> Dict[str, Any]:
     return {"ok": True, "removed": safe_name, "kind": kind}
 
 
+def _resolve_project_type(project_type: str, loader: str) -> str:
+    norm_type = (project_type or "auto").strip().lower()
+    if norm_type in ("plugin", "mod", "modpack", "datapack"):
+        return norm_type
+    clean_loader = (loader or "paper").strip().lower()
+    if clean_loader in ("paper", "folia", "purpur", "spigot"):
+        return "plugin"
+    if clean_loader == "datapack":
+        return "datapack"
+    return "mod"
+
+
+def _validate_modrinth_id(value: str, label: str = "project ID") -> str:
+    clean = (value or "").strip()
+    if not clean or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", clean):
+        raise ValueError(f"Invalid Modrinth {label} {value!r}.")
+    return clean
+
+
 def search_modrinth(
-    query: str,
+    query: str = "",
     loader: str = "paper",
     mc_version: str = "1.21.4",
     limit: int = 12,
     fetch_fn: Optional[FetchJsonFn] = None,
+    project_type: str = "auto",
+    sort: str = "downloads",
+    category: str = "",
+    offset: int = 0,
+    server_only: bool = True,
 ) -> Dict[str, Any]:
     fetcher = fetch_fn or _default_fetch_json
-    clean_loader = loader.strip().lower() or "paper"
-    clean_version = mc_version.strip()
+    clean_loader = (loader or "paper").strip().lower() or "paper"
+    clean_version = (mc_version or "").strip()
+    resolved_type = _resolve_project_type(project_type, clean_loader)
+    clean_sort = (sort or "downloads").strip().lower()
+    if clean_sort not in ALLOWED_SORT_INDEXES:
+        clean_sort = "downloads"
+    clean_cat = (category or "").strip().lower()
+    if clean_cat and not re.fullmatch(r"[a-z0-9_-]{1,40}", clean_cat):
+        raise ValueError(f"Invalid category filter {category!r}.")
     clamped_limit = max(1, min(25, int(limit)))
+    clamped_offset = max(0, int(offset))
 
-    facets: List[List[str]] = []
-    if clean_loader in ("paper", "folia", "purpur", "spigot"):
-        facets.append([f"categories:{clean_loader}", "categories:paper"])
-        facets.append(["project_type:plugin"])
-    elif clean_loader in ("fabric", "neoforge", "forge", "quilt"):
-        facets.append([f"categories:{clean_loader}"])
-        facets.append(["project_type:mod"])
-    elif clean_loader == "datapack":
-        facets.append(["project_type:datapack"])
+    facets: List[List[str]] = [[f"project_type:{resolved_type}"]]
+    if resolved_type == "plugin":
+        if clean_loader in ("paper", "folia", "purpur", "spigot"):
+            facets.append([f"categories:{clean_loader}", "categories:paper"])
+    elif resolved_type == "mod":
+        if clean_loader in ("fabric", "neoforge", "forge", "quilt"):
+            facets.append([f"categories:{clean_loader}"])
+    elif resolved_type == "modpack":
+        if clean_loader in ("fabric", "neoforge", "forge", "quilt"):
+            facets.append([f"categories:{clean_loader}"])
+    if clean_cat:
+        facets.append([f"categories:{clean_cat}"])
     if clean_version:
         facets.append([f"versions:{clean_version}"])
+    if server_only and resolved_type in ("mod", "plugin"):
+        facets.append(["server_side:required", "server_side:optional"])
 
     params = {
-        "query": query.strip(),
+        "query": (query or "").strip(),
         "limit": str(clamped_limit),
+        "offset": str(clamped_offset),
+        "index": clean_sort,
         "facets": json.dumps(facets),
     }
     url = f"{MODRINTH_API_BASE}/search?{urllib.parse.urlencode(params)}"
     payload = fetcher(url)
     hits_raw = payload.get("hits", []) if isinstance(payload, dict) else []
+    total_hits = int(payload.get("total_hits", len(hits_raw))) if isinstance(payload, dict) else len(hits_raw)
     hits: List[Dict[str, Any]] = []
     for item in hits_raw:
         if not isinstance(item, dict):
@@ -634,10 +685,108 @@ def search_modrinth(
             "description": str(item.get("description") or ""),
             "author": str(item.get("author") or ""),
             "downloads": int(item.get("downloads") or 0),
-            "project_type": str(item.get("project_type") or ""),
+            "project_type": str(item.get("project_type") or resolved_type),
             "categories": list(item.get("categories") or []),
+            "server_side": str(item.get("server_side") or "unknown"),
+            "client_side": str(item.get("client_side") or "unknown"),
+            "latest_version": str(item.get("latest_version") or ""),
+            "date_modified": str(item.get("date_modified") or ""),
         })
-    return {"query": query.strip(), "loader": clean_loader, "mc_version": clean_version, "hits": hits}
+    return {
+        "query": (query or "").strip(),
+        "loader": clean_loader,
+        "mc_version": clean_version,
+        "project_type": resolved_type,
+        "sort": clean_sort,
+        "category": clean_cat,
+        "offset": clamped_offset,
+        "limit": clamped_limit,
+        "total_hits": total_hits,
+        "hits": hits,
+    }
+
+
+def _normalize_version_summary(ver: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    files = ver.get("files") if isinstance(ver.get("files"), list) else []
+    if not files:
+        return None
+    primary = next((f for f in files if isinstance(f, dict) and f.get("primary")), files[0])
+    return {
+        "version_id": str(ver.get("id") or ""),
+        "version_number": str(ver.get("version_number") or ""),
+        "name": str(ver.get("name") or ver.get("version_number") or "Release"),
+        "version_type": str(ver.get("version_type") or "release"),
+        "game_versions": list(ver.get("game_versions") or []),
+        "loaders": list(ver.get("loaders") or []),
+        "date_published": str(ver.get("date_published") or ""),
+        "filename": str(primary.get("filename") or ""),
+        "size_bytes": int(primary.get("size") or 0),
+    }
+
+
+def get_modrinth_project(
+    project_id: str,
+    loader: str = "paper",
+    mc_version: str = "1.21.4",
+    project_type: str = "auto",
+    fetch_fn: Optional[FetchJsonFn] = None,
+) -> Dict[str, Any]:
+    clean_id = _validate_modrinth_id(project_id, "project ID")
+    fetcher = fetch_fn or _default_fetch_json
+    clean_loader = (loader or "paper").strip().lower() or "paper"
+    clean_version = (mc_version or "").strip()
+    resolved_type = _resolve_project_type(project_type, clean_loader)
+
+    proj_url = f"{MODRINTH_API_BASE}/project/{urllib.parse.quote(clean_id)}"
+    proj_raw = fetcher(proj_url)
+    if not isinstance(proj_raw, dict):
+        raise ValueError(f"Project {clean_id!r} not found on Modrinth.")
+
+    query_params: Dict[str, str] = {}
+    if resolved_type != "modpack" and clean_loader in ("paper", "folia", "purpur", "spigot", "fabric", "neoforge", "forge", "quilt", "datapack"):
+        query_params["loaders"] = json.dumps([clean_loader])
+    if clean_version:
+        query_params["game_versions"] = json.dumps([clean_version])
+
+    ver_base = f"{MODRINTH_API_BASE}/project/{urllib.parse.quote(clean_id)}/version"
+    ver_url = f"{ver_base}?{urllib.parse.urlencode(query_params)}" if query_params else ver_base
+    versions_raw = fetcher(ver_url)
+    exact_match = True
+    if (not isinstance(versions_raw, list) or not versions_raw) and clean_version:
+        exact_match = False
+        fallback_params: Dict[str, str] = {}
+        if "loaders" in query_params:
+            fallback_params["loaders"] = query_params["loaders"]
+        fb_url = f"{ver_base}?{urllib.parse.urlencode(fallback_params)}" if fallback_params else ver_base
+        versions_raw = fetcher(fb_url)
+
+    versions: List[Dict[str, Any]] = []
+    if isinstance(versions_raw, list):
+        for ver in versions_raw[:15]:
+            if isinstance(ver, dict):
+                summary = _normalize_version_summary(ver)
+                if summary is not None:
+                    versions.append(summary)
+
+    lic_raw = proj_raw.get("license")
+    license_id = str(lic_raw.get("id") or "") if isinstance(lic_raw, dict) else str(lic_raw or "")
+    project = {
+        "project_id": str(proj_raw.get("id") or clean_id),
+        "slug": str(proj_raw.get("slug") or clean_id),
+        "title": str(proj_raw.get("title") or clean_id),
+        "description": str(proj_raw.get("description") or ""),
+        "project_type": str(proj_raw.get("project_type") or resolved_type),
+        "server_side": str(proj_raw.get("server_side") or "unknown"),
+        "client_side": str(proj_raw.get("client_side") or "unknown"),
+        "downloads": int(proj_raw.get("downloads") or 0),
+        "license": license_id,
+        "categories": list(proj_raw.get("categories") or []),
+    }
+    return {
+        "project": project,
+        "versions": versions,
+        "exact_version_match": exact_match,
+    }
 
 
 def install_from_modrinth(
@@ -647,29 +796,38 @@ def install_from_modrinth(
     mc_version: str = "1.21.4",
     fetch_fn: Optional[FetchJsonFn] = None,
     download_fn: Optional[DownloadBytesFn] = None,
+    version_id: str = "",
+    project_type: str = "auto",
 ) -> Dict[str, Any]:
-    clean_id = project_id.strip()
-    if not clean_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", clean_id):
-        raise ValueError(f"Invalid Modrinth project ID {project_id!r}.")
+    clean_id = _validate_modrinth_id(project_id, "project ID")
+    clean_ver_id = _validate_modrinth_id(version_id, "version ID") if (version_id or "").strip() else ""
     fetcher = fetch_fn or _default_fetch_json
     dl = download_fn or _default_download_bytes
-    clean_loader = loader.strip().lower() or "paper"
+    clean_loader = (loader or "paper").strip().lower() or "paper"
+    resolved_type = _resolve_project_type(project_type, clean_loader)
 
-    query_params: Dict[str, str] = {}
-    if clean_loader in ("paper", "folia", "purpur", "spigot", "fabric", "neoforge", "forge", "quilt", "datapack"):
-        query_params["loaders"] = json.dumps([clean_loader])
-    if mc_version.strip():
-        query_params["game_versions"] = json.dumps([mc_version.strip()])
+    if clean_ver_id:
+        ver_url = f"{MODRINTH_API_BASE}/version/{urllib.parse.quote(clean_ver_id)}"
+        chosen = fetcher(ver_url)
+        if not isinstance(chosen, dict):
+            raise ValueError(f"Modrinth version {clean_ver_id!r} not found.")
+    else:
+        query_params: Dict[str, str] = {}
+        if resolved_type != "modpack" and clean_loader in ("paper", "folia", "purpur", "spigot", "fabric", "neoforge", "forge", "quilt", "datapack"):
+            query_params["loaders"] = json.dumps([clean_loader])
+        if (mc_version or "").strip():
+            query_params["game_versions"] = json.dumps([mc_version.strip()])
 
-    url = f"{MODRINTH_API_BASE}/project/{urllib.parse.quote(clean_id)}/version"
-    if query_params:
-        url += f"?{urllib.parse.urlencode(query_params)}"
-    versions = fetcher(url)
-    if not isinstance(versions, list) or not versions:
-        raise ValueError(
-            f"No Modrinth release found for {clean_id!r} ({clean_loader} / {mc_version or 'any'})."
-        )
-    chosen = versions[0]
+        url = f"{MODRINTH_API_BASE}/project/{urllib.parse.quote(clean_id)}/version"
+        if query_params:
+            url += f"?{urllib.parse.urlencode(query_params)}"
+        versions = fetcher(url)
+        if not isinstance(versions, list) or not versions:
+            raise ValueError(
+                f"No Modrinth release found for {clean_id!r} ({clean_loader} / {mc_version or 'any'})."
+            )
+        chosen = versions[0]
+
     files = chosen.get("files") if isinstance(chosen, dict) else []
     if not files:
         raise ValueError(f"Modrinth version for {clean_id!r} has no downloadable files.")
@@ -689,14 +847,17 @@ def install_from_modrinth(
             f"(expected {expected_sha512[:12]}..., got {actual_sha512[:12]}...)."
         )
 
-    target_kind = "datapacks" if clean_loader == "datapack" else (
-        "plugins" if clean_loader in ("paper", "folia", "purpur", "spigot") else "mods"
+    target_kind = "auto" if filename.lower().endswith(".mrpack") else (
+        "datapacks" if resolved_type == "datapack" else (
+            "plugins" if resolved_type == "plugin" else "mods"
+        )
     )
     result = import_addon_bytes(
         server_dir=server_dir,
         filename=filename,
         raw_bytes=raw_bytes,
         target_kind=target_kind,
+        download_fn=dl,
     )
     result["sha512_verified"] = True
     result["source"] = "modrinth"

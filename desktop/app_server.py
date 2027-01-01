@@ -452,12 +452,55 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 q = (qs.get("q") or [""])[0]
                 loader = (qs.get("loader") or ["paper"])[0]
                 version = (qs.get("version") or ["1.21.4"])[0]
+                project_type = (qs.get("type") or ["auto"])[0]
+                sort = (qs.get("sort") or ["downloads"])[0]
+                category = (qs.get("category") or [""])[0]
+                offset_raw = (qs.get("offset") or ["0"])[0]
+                limit_raw = (qs.get("limit") or ["10"])[0]
+                server_only_raw = (qs.get("server_only") or ["1"])[0].strip().lower()
+                server_only = server_only_raw not in ("0", "false", "no")
+                offset = int(offset_raw) if offset_raw.isdigit() else 0
+                limit = int(limit_raw) if limit_raw.isdigit() else 10
                 try:
-                    results = am.search_modrinth(query=q, loader=loader, mc_version=version)
+                    results = am.search_modrinth(
+                        query=q,
+                        loader=loader,
+                        mc_version=version,
+                        limit=limit,
+                        project_type=project_type,
+                        sort=sort,
+                        category=category,
+                        offset=offset,
+                        server_only=server_only,
+                    )
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
                 except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
                     self._send_json(HTTPStatus.BAD_GATEWAY, {"error": f"Modrinth search failed: {exc}"})
                     return
                 self._send_json(HTTPStatus.OK, results)
+                return
+            if path == "/api/addons/project":
+                qs = parse_qs(parsed.query)
+                pid = (qs.get("id") or [""])[0]
+                loader = (qs.get("loader") or ["paper"])[0]
+                version = (qs.get("version") or ["1.21.4"])[0]
+                project_type = (qs.get("type") or ["auto"])[0]
+                try:
+                    detail = am.get_modrinth_project(
+                        project_id=pid,
+                        loader=loader,
+                        mc_version=version,
+                        project_type=project_type,
+                    )
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": f"Modrinth project lookup failed: {exc}"})
+                    return
+                self._send_json(HTTPStatus.OK, detail)
                 return
             if path == "/api/remote/status":
                 self._send_json(HTTPStatus.OK, bg.get_remote_status(state.server_dir))
@@ -673,6 +716,8 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                         project_id=str(body.get("project_id", "")),
                         loader=str(body.get("loader", "paper")),
                         mc_version=str(body.get("mc_version", "1.21.4")),
+                        version_id=str(body.get("version_id", "")),
+                        project_type=str(body.get("project_type", "auto")),
                     )
                 except (ValueError, OSError) as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})

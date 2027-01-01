@@ -6,9 +6,13 @@
 
 Open-source performance, crossplay, and flash-survival suite targeting **25–50+ simultaneous Java + Bedrock players** on a **Raspberry Pi 5 16GB** — and cleanly adaptable to any **old MacBook, thrifted Dell OptiPlex/Latitude PC, Linux box, or SBC** with modest cores and slow disk I/O.
 
-> **Pre-built Release (`v1.3.0`):** Download `PiScaleMC-1.3.0.jar`, `PiScaleMC-Desktop.zip`, `PiScaleMC-launcher.zip`, and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/CHIZL33/PiScaleMC/releases) (automatically verified and downloaded by `launcher/manage_server.py` if no local JAR is present).
+> **Pre-built Release (`v1.3.1`):** Download `PiScaleMC-1.3.1.jar`, `PiScaleMC-Desktop.zip`, `PiScaleMC-launcher.zip`, and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/CHIZL33/PiScaleMC/releases) (automatically verified and downloaded by `launcher/manage_server.py` if no local JAR is present).
 
-## What's New in `v1.3.0`
+## What's New in `v1.3.1`
+
+- **Built-In Mod Browser (`desktop/`, `launcher/addon_manager.py`):** Browse Modrinth's live catalog right inside the Desktop App with **Plugins / Mods / Modpacks / Datapacks** tabs, sort (`Most Downloaded`, `Relevance`, `Recently Updated`, `Newest`), category chips (`Optimization`, `Worldgen`, `Utility`, `Management`, `Adventure`, `Technology`, `Storage`, `Equipment`), server-compatible-only filter, pagination, **Installed** badges, an inline **Versions Picker** drawer, and 1-click SHA-512 verified installs (including full `.mrpack` modpack unpacking).
+
+*Builds directly on `v1.3.0`: PiScaleMC Desktop App (`desktop/`), Addons Manager, Headless Background Phone Remote & Auto-Idle-Hibernate, and 2014 MacBook Air support.*
 
 - **PiScaleMC Desktop App (`desktop/`):** Zero-dependency dark utility UI (`Launch-App.vbs` on Windows, `Launch-App.command` on macOS) with live inline SVG TPS sparkline, interactive visual walkthroughs with spotlight arrows, strict CSP (`script-src 'self'`), DNS-rebinding protection, and `ANTI_SLOP.md` compliance.
 - **Mod, Plugin & Modpack Manager (`launcher/addon_manager.py`):** Local import of `.jar` (Paper/Folia plugins auto-routed to `plugins/`, Fabric/NeoForge mods to `mods/`), vanilla datapack `.zip`, Modrinth `.mrpack` (safe override extraction, client-only skipping, SHA-512 verified downloads), and CurseForge `.zip` overrides, plus Modrinth v2 search and 1-click SHA-512 verified installs, enable/disable toggle, and remove.
@@ -60,7 +64,7 @@ sudo journalctl -u piscalemc.service -f
 
 | Check | Result |
 | :--- | :--- |
-| **Java 21 Gradle Build** | `PiScaleMC-1.3.0.jar` built cleanly with Temurin 21 + Gradle 8.10.2 |
+| **Java 21 Gradle Build** | `PiScaleMC-1.3.1.jar` built cleanly with Temurin 21 + Gradle 8.10.2 |
 | **Automated Test Suite (`main`)** | **150+ PASSED** (56 JUnit 5 + 96 Python tests across `desktop/`, `launcher/`, `tools/delta-prune/`, `benchmark/`) |
 | **Live Paper 1.21.4 (build 232)** | Booted, hooked `DeltaTrackerBootstrap`, live profile switch, flushed `world.psdm`, **0 errors / 0 exceptions** |
 | **Live Folia 1.21.4 (build 6, `v1.2.0`)** | Auto-detected `Platform: Folia`, region-safe scheduling, `/piscalemc top`, telemetry & flush, **0 errors / 0 `UnsupportedOperationException`** |
@@ -94,7 +98,7 @@ Measured on Windows 11 (`i7-1165G7` 4c/8t, `-Xms4G -Xmx8G`, `127.0.0.1:25577`) �
 
 | Path | Description |
 | :--- | :--- |
-| [plugin/](plugin/) | Java 21 **Paper + Folia** plugin (`v1.3.0`, `folia-supported: true`): TPS governor, per-chunk lag culprit isolation (`/piscalemc top`), entity caps, `HostProfile`, modular `config.yml`, EssentialsX/CMI conflict yielding, opt-in safe idle restarts, telemetry collector, and `PSDM` delta tracker ([plugin/BUILD.md](plugin/BUILD.md)) |
+| [plugin/](plugin/) | Java 21 **Paper + Folia** plugin (`v1.3.1`, `folia-supported: true`): TPS governor, per-chunk lag culprit isolation (`/piscalemc top`), entity caps, `HostProfile`, modular `config.yml`, EssentialsX/CMI conflict yielding, opt-in safe idle restarts, telemetry collector, and `PSDM` delta tracker ([plugin/BUILD.md](plugin/BUILD.md)) |
 | [desktop/](desktop/) | Zero-dependency Desktop App (`app_server.py`, `Launch-App.vbs`, `Launch-App.command`, `background_remote.py`, `Start-Background-Remote.vbs`, `Stop-Background-Remote.vbs`) with live TPS sparkline, visual spotlight guides, Addons Manager UI, and Headless Phone Remote UI |
 | [tools/delta-prune/](tools/delta-prune/) | Zero-dependency Python 3 CLI (`inspect`, `prune`, `pack`, `restore`, `report`, `bench`) matching `DeltaManifestCodec.java` byte-for-byte ([tools/delta-prune/README.md](tools/delta-prune/README.md)) |
 | [launcher/](launcher/) | Cross-platform double-click control panel (`manage_server.py` with GitHub Release SHA-256 auto-download, `playit.gg` tunnel mode, `sleep_proxy.py` dual Java TCP + Bedrock UDP wake proxy, `admin_panel.py` PIN-protected mobile host controls), adaptive CPU×RAM protocol selector (`hardware_protocol.py` v2), toggles, Owners/Admins/Whitelist, and built-in tutorials ([launcher/README.md](launcher/README.md)) |

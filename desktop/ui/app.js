@@ -43,7 +43,7 @@
     console: "Console",
     settings: "Settings",
     players: "Players",
-    addons: "Addons",
+    addons: "Mod Browser",
     remote: "Phone Remote",
     hardware: "Hardware",
     backups: "Backups",
@@ -59,7 +59,17 @@
     pollTimer: null,
     tpsHistory: [],
     remotePin: "",
-    remotePinRevealed: false
+    remotePinRevealed: false,
+    browser: {
+      projectType: "plugin",
+      sort: "downloads",
+      category: "",
+      offset: 0,
+      limit: 10,
+      totalHits: 0,
+      loadedOnce: false,
+      installedKeys: {}
+    }
   };
 
   function el(id) {
@@ -530,6 +540,42 @@
     });
   }
 
+  var BROWSE_CATEGORIES = [
+    { slug: "", label: "All" },
+    { slug: "optimization", label: "Optimization" },
+    { slug: "worldgen", label: "Worldgen" },
+    { slug: "utility", label: "Utility" },
+    { slug: "management", label: "Management" },
+    { slug: "adventure", label: "Adventure" },
+    { slug: "technology", label: "Technology" },
+    { slug: "storage", label: "Storage" },
+    { slug: "equipment", label: "Equipment" }
+  ];
+
+  function formatDownloads(n) {
+    var v = Number(n || 0);
+    if (v >= 1000000) { return (v / 1000000).toFixed(1) + "M"; }
+    if (v >= 1000) { return (v / 1000).toFixed(1) + "K"; }
+    return String(v);
+  }
+
+  function renderCategoryChips() {
+    var row = el("addon-category-row");
+    if (!row) { return; }
+    clearNode(row);
+    BROWSE_CATEGORIES.forEach(function (cat) {
+      var chip = make("button", "cat-chip" + (state.browser.category === cat.slug ? " active" : ""), cat.label);
+      chip.type = "button";
+      chip.addEventListener("click", function () {
+        state.browser.category = cat.slug;
+        state.browser.offset = 0;
+        renderCategoryChips();
+        runAddonSearch();
+      });
+      row.appendChild(chip);
+    });
+  }
+
   function renderAddonRows(containerId, items, kind) {
     var box = el(containerId);
     clearNode(box);
@@ -591,44 +637,203 @@
   }
 
   function renderAddons(data) {
+    var keys = {};
+    ["plugins", "mods", "datapacks"].forEach(function (k) {
+      (data[k] || []).forEach(function (item) {
+        if (item.name) { keys[String(item.name).toLowerCase()] = true; }
+        if (item.filename) { keys[String(item.filename).toLowerCase()] = true; }
+      });
+    });
+    state.browser.installedKeys = keys;
+
     renderAddonRows("addons-plugins-list", data.plugins || [], "plugins");
     renderAddonRows("addons-mods-list", data.mods || [], "mods");
     renderAddonRows("addons-datapacks-list", data.datapacks || [], "datapacks");
 
     var curatedRow = el("addon-curated-row");
     clearNode(curatedRow);
+    curatedRow.appendChild(make("span", "muted small-inline", "Quick picks:"));
     (data.curated || []).forEach(function (c) {
       var btn = make("button", "btn btn-compact btn-secondary", c.name + " (" + c.loader + ")");
       btn.type = "button";
       btn.title = c.summary || "";
       btn.addEventListener("click", function () {
+        var targetType = (c.loader === "paper" || c.loader === "folia") ? "plugin" : "mod";
+        setBrowserProjectType(targetType, false);
         el("addon-search-q").value = c.slug;
         el("addon-search-loader").value = c.loader;
+        state.browser.category = "";
+        state.browser.offset = 0;
+        renderCategoryChips();
         runAddonSearch();
       });
       curatedRow.appendChild(btn);
     });
   }
 
+  function setBrowserProjectType(ptype, triggerSearch) {
+    state.browser.projectType = ptype;
+    state.browser.offset = 0;
+    document.querySelectorAll(".seg-tab").forEach(function (btn) {
+      var active = btn.getAttribute("data-ptype") === ptype;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    var loaderSel = el("addon-search-loader");
+    if (ptype === "plugin" && (loaderSel.value !== "paper" && loaderSel.value !== "folia")) {
+      loaderSel.value = "paper";
+    } else if (ptype === "mod" && (loaderSel.value !== "fabric" && loaderSel.value !== "neoforge")) {
+      loaderSel.value = "fabric";
+    } else if (ptype === "datapack") {
+      loaderSel.value = "datapack";
+    }
+    el("addon-detail-panel").classList.add("hidden");
+    if (triggerSearch) {
+      runAddonSearch();
+    }
+  }
+
   function loadAddons() {
-    return apiGet("/api/addons").then(renderAddons).catch(function (err) {
+    renderCategoryChips();
+    return apiGet("/api/addons").then(function (data) {
+      renderAddons(data);
+      if (!state.browser.loadedOnce) {
+        state.browser.loadedOnce = true;
+        runAddonSearch();
+      }
+    }).catch(function (err) {
       showNotice("Failed to load addons: " + err.message, "error");
     });
+  }
+
+  function isHitInstalled(hit) {
+    var keys = state.browser.installedKeys || {};
+    var t = String(hit.title || "").toLowerCase();
+    var s = String(hit.slug || "").toLowerCase();
+    return Boolean(keys[t] || keys[s]);
+  }
+
+  function installAddonRequest(payload, btn) {
+    btn.disabled = true;
+    btn.textContent = "Installing...";
+    return apiPost("/api/addons/install", payload).then(function (res) {
+      renderAddons(res.addons || {});
+      showNotice(res.message || "Installed successfully.", "ok");
+      btn.textContent = "Installed";
+    }).catch(function (err) {
+      btn.disabled = false;
+      btn.textContent = "Install";
+      showNotice(err.message, "error");
+    });
+  }
+
+  function openProjectDetail(projectId) {
+    var loader = el("addon-search-loader").value;
+    var ver = el("addon-search-ver").value.trim() || "1.21.4";
+    var panel = el("addon-detail-panel");
+    var list = el("detail-versions-list");
+    var note = el("detail-note");
+    panel.classList.remove("hidden");
+    el("detail-title").textContent = "Loading...";
+    el("detail-desc").textContent = "";
+    el("detail-server-badge").textContent = "—";
+    el("detail-license").textContent = "—";
+    note.classList.add("hidden");
+    clearNode(list);
+    list.appendChild(make("div", "list-empty", "Fetching versions from Modrinth..."));
+
+    var url = "/api/addons/project?id=" + encodeURIComponent(projectId)
+      + "&loader=" + encodeURIComponent(loader)
+      + "&version=" + encodeURIComponent(ver)
+      + "&type=" + encodeURIComponent(state.browser.projectType);
+    return apiGet(url).then(function (data) {
+      var proj = data.project || {};
+      el("detail-title").textContent = proj.title || projectId;
+      el("detail-desc").textContent = proj.description || "";
+      var srv = String(proj.server_side || "unknown");
+      el("detail-server-badge").textContent = "server: " + srv;
+      el("detail-server-badge").className = srv === "unsupported" ? "badge badge-warn" : "badge badge-ok";
+      el("detail-license").textContent = proj.license || "unknown";
+
+      if (data.exact_version_match === false) {
+        note.textContent = "No exact release found for Minecraft " + ver + ". Showing other compatible versions.";
+        note.classList.remove("hidden");
+      }
+
+      clearNode(list);
+      var versions = data.versions || [];
+      if (versions.length === 0) {
+        list.appendChild(make("div", "list-empty", "No downloadable versions available for this loader."));
+        return;
+      }
+      versions.forEach(function (v) {
+        var row = make("div", "list-row");
+        var left = make("div", "addon-meta");
+        var head = make("div", "addon-head");
+        head.appendChild(make("span", "mono", v.version_number || v.name));
+        head.appendChild(make("span", "badge badge-subtle", v.version_type || "release"));
+        head.appendChild(make("span", "muted mono", (v.loaders || []).join(", ")));
+        left.appendChild(head);
+        var gv = (v.game_versions || []).slice(0, 4).join(", ");
+        left.appendChild(make("div", "addon-desc mono", (v.filename || "") + "  (" + formatBytes(v.size_bytes) + ")  MC: " + gv));
+        row.appendChild(left);
+
+        var inst = make("button", "btn btn-compact btn-primary", "Install");
+        inst.type = "button";
+        inst.addEventListener("click", function () {
+          installAddonRequest({
+            project_id: proj.slug || projectId,
+            version_id: v.version_id,
+            loader: loader,
+            mc_version: ver,
+            project_type: proj.project_type || state.browser.projectType
+          }, inst);
+        });
+        row.appendChild(inst);
+        list.appendChild(row);
+      });
+    }).catch(function (err) {
+      clearNode(list);
+      list.appendChild(make("div", "list-empty", "Failed to load versions: " + err.message));
+    });
+  }
+
+  function updatePaginationChrome() {
+    var total = Number(state.browser.totalHits || 0);
+    var limit = Number(state.browser.limit || 10);
+    var offset = Number(state.browser.offset || 0);
+    var curPage = Math.floor(offset / limit) + 1;
+    var totalPages = Math.max(1, Math.ceil(total / limit));
+    el("addon-prev-btn").disabled = offset <= 0;
+    el("addon-next-btn").disabled = offset + limit >= total;
+    el("addon-page-info").textContent = "Page " + curPage + " of " + totalPages + " (" + formatDownloads(total) + " results)";
   }
 
   function runAddonSearch() {
     var q = el("addon-search-q").value.trim();
     var loader = el("addon-search-loader").value;
     var ver = el("addon-search-ver").value.trim() || "1.21.4";
+    var sort = el("addon-search-sort").value || "downloads";
+    var serverOnly = el("addon-server-only").checked ? "1" : "0";
     var box = el("addon-search-results");
     clearNode(box);
-    box.appendChild(make("div", "list-empty", "Searching Modrinth..."));
-    var url = "/api/addons/search?q=" + encodeURIComponent(q) + "&loader=" + encodeURIComponent(loader) + "&version=" + encodeURIComponent(ver);
+    box.appendChild(make("div", "list-empty", "Browsing Modrinth..."));
+    var url = "/api/addons/search?q=" + encodeURIComponent(q)
+      + "&loader=" + encodeURIComponent(loader)
+      + "&version=" + encodeURIComponent(ver)
+      + "&type=" + encodeURIComponent(state.browser.projectType)
+      + "&sort=" + encodeURIComponent(sort)
+      + "&category=" + encodeURIComponent(state.browser.category)
+      + "&offset=" + encodeURIComponent(String(state.browser.offset))
+      + "&limit=" + encodeURIComponent(String(state.browser.limit))
+      + "&server_only=" + serverOnly;
     return apiGet(url).then(function (data) {
+      state.browser.totalHits = Number(data.total_hits || 0);
+      updatePaginationChrome();
       clearNode(box);
       var hits = data.hits || [];
       if (hits.length === 0) {
-        box.appendChild(make("div", "list-empty", "No matching releases found for " + loader + " " + ver + "."));
+        box.appendChild(make("div", "list-empty", "No matching releases found for " + data.project_type + " / " + loader + " " + ver + "."));
         return;
       }
       hits.forEach(function (hit) {
@@ -636,37 +841,45 @@
         var left = make("div", "addon-meta");
         var head = make("div", "addon-head");
         head.appendChild(make("span", null, hit.title));
-        head.appendChild(make("span", "badge badge-subtle mono", hit.project_type || loader));
-        head.appendChild(make("span", "muted mono", String(hit.downloads || 0) + " dl"));
+        if (hit.author) {
+          head.appendChild(make("span", "muted small-inline", "by " + hit.author));
+        }
+        head.appendChild(make("span", "badge badge-subtle mono", hit.project_type || state.browser.projectType));
+        if (hit.server_side && hit.server_side !== "unknown") {
+          head.appendChild(make("span", hit.server_side === "unsupported" ? "badge badge-warn" : "badge badge-ok", "server:" + hit.server_side));
+        }
+        if (isHitInstalled(hit)) {
+          head.appendChild(make("span", "badge badge-ok", "Installed"));
+        }
+        head.appendChild(make("span", "muted mono", formatDownloads(hit.downloads) + " dl"));
         left.appendChild(head);
         left.appendChild(make("div", "addon-desc", hit.description || ""));
         row.appendChild(left);
 
+        var actions = make("div", "row-actions");
+        var verBtn = make("button", "btn btn-compact btn-secondary", "Versions");
+        verBtn.type = "button";
+        verBtn.addEventListener("click", function () {
+          openProjectDetail(hit.slug || hit.project_id);
+        });
         var inst = make("button", "btn btn-compact btn-primary", "Install");
         inst.type = "button";
         inst.addEventListener("click", function () {
-          inst.disabled = true;
-          inst.textContent = "Installing...";
-          apiPost("/api/addons/install", {
+          installAddonRequest({
             project_id: hit.slug || hit.project_id,
             loader: loader,
-            mc_version: ver
-          }).then(function (res) {
-            renderAddons(res.addons || {});
-            showNotice(res.message || ("Installed " + hit.title + "."), "ok");
-            inst.textContent = "Installed";
-          }).catch(function (err) {
-            inst.disabled = false;
-            inst.textContent = "Install";
-            showNotice(err.message, "error");
-          });
+            mc_version: ver,
+            project_type: hit.project_type || state.browser.projectType
+          }, inst);
         });
-        row.appendChild(inst);
+        actions.appendChild(verBtn);
+        actions.appendChild(inst);
+        row.appendChild(actions);
         box.appendChild(row);
       });
     }).catch(function (err) {
       clearNode(box);
-      box.appendChild(make("div", "list-empty", "Search failed: " + err.message));
+      box.appendChild(make("div", "list-empty", "Browse failed: " + err.message));
     });
   }
 
@@ -1268,11 +1481,42 @@
     });
   });
 
-  // Addons
+  // Addons / Mod Browser
   el("addon-refresh-btn").addEventListener("click", loadAddons);
   el("addon-search-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
+    state.browser.offset = 0;
     runAddonSearch();
+  });
+  document.querySelectorAll(".seg-tab").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      setBrowserProjectType(btn.getAttribute("data-ptype"), true);
+    });
+  });
+  el("addon-search-sort").addEventListener("change", function () {
+    state.browser.offset = 0;
+    runAddonSearch();
+  });
+  el("addon-search-loader").addEventListener("change", function () {
+    state.browser.offset = 0;
+    runAddonSearch();
+  });
+  el("addon-server-only").addEventListener("change", function () {
+    state.browser.offset = 0;
+    runAddonSearch();
+  });
+  el("detail-close-btn").addEventListener("click", function () {
+    el("addon-detail-panel").classList.add("hidden");
+  });
+  el("addon-prev-btn").addEventListener("click", function () {
+    state.browser.offset = Math.max(0, state.browser.offset - state.browser.limit);
+    runAddonSearch();
+  });
+  el("addon-next-btn").addEventListener("click", function () {
+    if (state.browser.offset + state.browser.limit < state.browser.totalHits) {
+      state.browser.offset += state.browser.limit;
+      runAddonSearch();
+    }
   });
 
   el("addon-import-btn").addEventListener("click", function () {

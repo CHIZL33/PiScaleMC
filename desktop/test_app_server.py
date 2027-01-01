@@ -431,6 +431,48 @@ class TestDesktopAppServer(unittest.TestCase):
         self.assertIn("url", rem)
         self.assertIn("lan_ip", rem)
 
+    def test_mod_browser_search_and_project_endpoints(self) -> None:
+        from unittest import mock
+
+        fake_search = {
+            "query": "",
+            "loader": "fabric",
+            "mc_version": "1.21.4",
+            "project_type": "mod",
+            "sort": "downloads",
+            "category": "optimization",
+            "offset": 0,
+            "limit": 10,
+            "total_hits": 1,
+            "hits": [{"project_id": "gvQqBUqZ", "slug": "lithium", "title": "Lithium"}],
+        }
+        fake_detail = {
+            "project": {"project_id": "gvQqBUqZ", "slug": "lithium", "title": "Lithium"},
+            "versions": [{"version_id": "v1", "version_number": "0.14.2"}],
+            "exact_version_match": True,
+        }
+        with (
+            mock.patch.object(app_server.am, "search_modrinth", return_value=fake_search) as m_search,
+            mock.patch.object(app_server.am, "get_modrinth_project", return_value=fake_detail) as m_proj,
+        ):
+            s1, _, b1 = _http_request(
+                f"{self.base_url}/api/addons/search?type=mod&loader=fabric&version=1.21.4&sort=downloads&category=optimization&offset=0&limit=10&server_only=1"
+            )
+            self.assertEqual(s1, 200)
+            self.assertEqual(json.loads(b1)["total_hits"], 1)
+            m_search.assert_called_once()
+
+            s2, _, b2 = _http_request(
+                f"{self.base_url}/api/addons/project?id=lithium&loader=fabric&version=1.21.4&type=mod"
+            )
+            self.assertEqual(s2, 200)
+            self.assertEqual(json.loads(b2)["versions"][0]["version_id"], "v1")
+            m_proj.assert_called_once()
+
+        # Invalid project ID returns 400
+        s_bad, _, _ = _http_request(f"{self.base_url}/api/addons/project?id=bad/id!")
+        self.assertEqual(s_bad, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

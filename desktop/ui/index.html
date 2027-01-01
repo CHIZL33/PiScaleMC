@@ -18,7 +18,7 @@
           <rect x="9" y="9" width="5" height="5" rx="1"></rect>
         </svg>
         <span class="brand-name">PiScaleMC</span>
-        <span class="brand-version">v1.3</span>
+        <span class="brand-version">v1.3.1</span>
       </div>
 
       <nav class="nav">
@@ -58,7 +58,7 @@
             <path d="M8 2l5 2.8v6.4L8 14l-5-2.8V4.8L8 2z"></path>
             <path d="M3 4.8L8 7.6l5-2.8M8 7.6V14"></path>
           </svg>
-          <span>Addons</span>
+          <span>Mod Browser</span>
         </button>
         <button class="nav-item" type="button" data-view="remote">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -280,41 +280,25 @@
           </div>
         </section>
 
-        <!-- ADDONS -->
+        <!-- ADDONS / MOD BROWSER -->
         <section id="view-addons" class="view hidden">
-          <div class="notice">
-            Paper and Folia servers load plugins (<span class="mono">plugins/</span>). Fabric and NeoForge servers load mods (<span class="mono">mods/</span>). Modrinth <span class="mono">.mrpack</span> archives auto-download server files with SHA-512 verification.
-          </div>
-
           <div class="panel">
             <div class="panel-header">
-              <span class="section-title">Import Local File</span>
-            </div>
-            <div class="form-stack">
-              <div class="inline-form inline-form-plain">
-                <input id="addon-file" class="input" type="file" accept=".jar,.mrpack,.zip">
-                <select id="addon-target" class="select">
-                  <option value="auto">Auto-detect</option>
-                  <option value="plugins">Plugin (plugins/)</option>
-                  <option value="mods">Mod (mods/)</option>
-                  <option value="datapacks">Datapack</option>
-                </select>
-                <button id="addon-import-btn" class="btn btn-primary" type="button">Import File</button>
+              <div class="seg-tabs" role="tablist" aria-label="Content type">
+                <button class="seg-tab active" type="button" data-ptype="plugin" role="tab" aria-selected="true">Plugins</button>
+                <button class="seg-tab" type="button" data-ptype="mod" role="tab" aria-selected="false">Mods</button>
+                <button class="seg-tab" type="button" data-ptype="modpack" role="tab" aria-selected="false">Modpacks</button>
+                <button class="seg-tab" type="button" data-ptype="datapack" role="tab" aria-selected="false">Datapacks</button>
               </div>
-              <form id="addon-path-form" class="inline-form inline-form-plain">
-                <input id="addon-local-path" class="input mono" type="text" placeholder="Or paste local path for large packs (>32 MB)" autocomplete="off">
-                <button class="btn btn-secondary" type="submit">Import Path</button>
-              </form>
+              <label class="inline-check">
+                <input id="addon-server-only" type="checkbox" checked>
+                <span>Server-compatible only</span>
+              </label>
             </div>
-          </div>
 
-          <div class="panel">
-            <div class="panel-header">
-              <span class="section-title">Search Modrinth</span>
-            </div>
-            <form id="addon-search-form" class="inline-form">
-              <input id="addon-search-q" class="input" type="text" placeholder="Search plugins, mods, or optimizers" autocomplete="off">
-              <select id="addon-search-loader" class="select">
+            <form id="addon-search-form" class="browse-controls">
+              <input id="addon-search-q" class="input browse-search" type="text" placeholder="Browse popular or search Modrinth..." autocomplete="off">
+              <select id="addon-search-loader" class="select" aria-label="Loader">
                 <option value="paper">Paper</option>
                 <option value="folia">Folia</option>
                 <option value="fabric">Fabric</option>
@@ -322,12 +306,47 @@
                 <option value="datapack">Datapack</option>
               </select>
               <input id="addon-search-ver" class="input mono input-ver" type="text" value="1.21.4" aria-label="Minecraft version">
-              <button id="addon-search-btn" class="btn btn-primary" type="submit">Search</button>
+              <select id="addon-search-sort" class="select" aria-label="Sort order">
+                <option value="downloads">Most Downloaded</option>
+                <option value="relevance">Relevance</option>
+                <option value="updated">Recently Updated</option>
+                <option value="newest">Newest</option>
+              </select>
+              <button id="addon-search-btn" class="btn btn-primary" type="submit">Browse</button>
             </form>
-            <div id="addon-curated-row" class="pill-row"></div>
-            <div id="addon-search-results" class="list-rows">
-              <div class="list-empty">Search Modrinth or click a quick pick above.</div>
+
+            <div id="addon-category-row" class="pill-row"></div>
+            <div id="addon-curated-row" class="pill-row pill-row-subtle"></div>
+
+            <div id="addon-detail-panel" class="detail-drawer hidden">
+              <div class="detail-head">
+                <div class="addon-meta">
+                  <div class="addon-head">
+                    <span id="detail-title" class="detail-title">—</span>
+                    <span id="detail-server-badge" class="badge badge-ok">—</span>
+                    <span id="detail-license" class="badge badge-subtle mono">—</span>
+                  </div>
+                  <div id="detail-desc" class="addon-desc">—</div>
+                </div>
+                <button id="detail-close-btn" class="btn btn-compact btn-secondary" type="button">Close</button>
+              </div>
+              <div id="detail-note" class="notice notice-warn hidden"></div>
+              <div id="detail-versions-list" class="list-rows"></div>
             </div>
+
+            <div id="addon-search-results" class="list-rows">
+              <div class="list-empty">Loading popular Modrinth catalog...</div>
+            </div>
+
+            <div id="addon-pagination" class="pagination-bar">
+              <button id="addon-prev-btn" class="btn btn-compact btn-secondary" type="button" disabled>Prev</button>
+              <span id="addon-page-info" class="mono muted">Page 1</span>
+              <button id="addon-next-btn" class="btn btn-compact btn-secondary" type="button" disabled>Next</button>
+            </div>
+          </div>
+
+          <div class="notice">
+            Paper and Folia servers load plugins (<span class="mono">plugins/</span>). Fabric and NeoForge servers load mods (<span class="mono">mods/</span>). Modrinth <span class="mono">.mrpack</span> modpacks auto-download server files with SHA-512 verification.
           </div>
 
           <div class="panel">
@@ -350,6 +369,28 @@
               <span class="section-title">Installed Datapacks</span>
             </div>
             <div id="addons-datapacks-list" class="list-rows"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="section-title">Import Local File (.jar, .mrpack, .zip)</span>
+            </div>
+            <div class="form-stack">
+              <div class="inline-form inline-form-plain">
+                <input id="addon-file" class="input" type="file" accept=".jar,.mrpack,.zip">
+                <select id="addon-target" class="select">
+                  <option value="auto">Auto-detect</option>
+                  <option value="plugins">Plugin (plugins/)</option>
+                  <option value="mods">Mod (mods/)</option>
+                  <option value="datapacks">Datapack</option>
+                </select>
+                <button id="addon-import-btn" class="btn btn-primary" type="button">Import File</button>
+              </div>
+              <form id="addon-path-form" class="inline-form inline-form-plain">
+                <input id="addon-local-path" class="input mono" type="text" placeholder="Or paste local path for large packs (>32 MB)" autocomplete="off">
+                <button class="btn btn-secondary" type="submit">Import Path</button>
+              </form>
+            </div>
           </div>
         </section>
 
