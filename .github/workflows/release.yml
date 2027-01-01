@@ -62,6 +62,9 @@ jobs:
       - name: Run launcher & hardware protocol unit tests
         run: python3 -m unittest discover -s launcher -p "test_*.py" -v
 
+      - name: Run desktop app & anti-slop unit tests
+        run: python3 -m unittest discover -s desktop -p "test_*.py" -v
+
       - name: Check deploy & launcher shell script syntax
         run: |
           bash -n deploy/setup-pi.sh
@@ -91,10 +94,22 @@ jobs:
         run: |
           zip -r dist/PiScaleMC-launcher.zip launcher/ -x "launcher/__pycache__/*" "launcher/*.pyc"
 
+      - name: Package Desktop App bundle
+        run: |
+          mkdir -p stage-desktop/plugins-prebuilt
+          cp -r desktop launcher tools/delta-prune stage-desktop/
+          mkdir -p stage-desktop/tools
+          mv stage-desktop/delta-prune stage-desktop/tools/delta-prune
+          cp DESIGN.md ANTI_SLOP.md README.md LICENSE stage-desktop/
+          cp dist/PiScaleMC-*.jar stage-desktop/plugins-prebuilt/
+          find stage-desktop \( -name "__pycache__" -o -name "*.pyc" -o -name ".remote-pin" -o -name "*.pid" -o -name "remote-host.json" \) -exec rm -rf {} +
+          (cd stage-desktop && zip -r ../dist/PiScaleMC-Desktop.zip .)
+          rm -rf stage-desktop
+
       - name: Generate SHA256SUMS.txt
         working-directory: dist
         run: |
-          sha256sum PiScaleMC-*.jar PiScaleMC-launcher.zip > SHA256SUMS.txt
+          sha256sum PiScaleMC-*.jar PiScaleMC-launcher.zip PiScaleMC-Desktop.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create or update GitHub Release
@@ -104,5 +119,6 @@ jobs:
           files: |
             dist/PiScaleMC-*.jar
             dist/PiScaleMC-launcher.zip
+            dist/PiScaleMC-Desktop.zip
             dist/SHA256SUMS.txt
           generate_release_notes: true

@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 MODRINTH_API_BASE = "https://api.modrinth.com/v2"
-USER_AGENT = "PiScaleMC/1.2.0 (https://github.com/CHIZL33/PiScaleMC)"
+USER_AGENT = "PiScaleMC/1.3.0 (https://github.com/CHIZL33/PiScaleMC)"
 ALLOWED_DOWNLOAD_HOSTS = frozenset({
     "cdn.modrinth.com",
     "github.com",

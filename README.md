@@ -6,15 +6,16 @@
 
 Open-source performance, crossplay, and flash-survival suite targeting **25–50+ simultaneous Java + Bedrock players** on a **Raspberry Pi 5 16GB** — and cleanly adaptable to any **old MacBook, thrifted Dell OptiPlex/Latitude PC, Linux box, or SBC** with modest cores and slow disk I/O.
 
-> **Pre-built JAR (`v1.2.0`):** Download `PiScaleMC-1.2.0.jar` + `SHA256SUMS.txt` from [GitHub Releases](https://github.com/CHIZL33/PiScaleMC/releases) (automatically verified and downloaded by `launcher/manage_server.py` if no local JAR is present).
+> **Pre-built Release (`v1.3.0`):** Download `PiScaleMC-1.3.0.jar`, `PiScaleMC-Desktop.zip`, `PiScaleMC-launcher.zip`, and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/CHIZL33/PiScaleMC/releases) (automatically verified and downloaded by `launcher/manage_server.py` if no local JAR is present).
 
-## What's New in `v1.2.0`
+## What's New in `v1.3.0`
 
-- **Dual Java + Bedrock Wake-on-Demand (`launcher/sleep_proxy.py`):** Zero-dependency Python 3 proxy now listens on both **Java Edition (`TCP 25565`)** and optional **Bedrock Edition RakNet (`UDP 19132`)** — replying to Unconnected Pings (`0x01`/`0x02`) with valid `0x1C` MCPE Pongs and waking the server cleanly on `0x05` Open Connection Request 1 with magic check + per-IP cooldown.
-- **PIN-Protected Mobile Host Controls (`launcher/admin_panel.py`):** Zero-CDN mobile-first control panel defaulting strictly to `127.0.0.1:8787` (refuses non-loopback `--host` unless `--allow-lan` and a `>=6`-char PIN are set). Uses constant-time `hmac.compare_digest`, per-IP lockout after 5 bad attempts, strict `Origin`/`Sec-Fetch-Site` POST checks, `textContent`-only rendering, and zero `shell=True` subprocesses to view telemetry, toggle `server.properties`, and trigger `delta_prune.py` backups.
-- **Live Folia 1.21.4 `v1.2.0` Smoke Test:** Rebuilt `PiScaleMC-1.2.0.jar` verified headless against Folia 1.21.4 build 6 (including `/piscalemc top`, live profile switching, telemetry, and flush).
+- **PiScaleMC Desktop App (`desktop/`):** Zero-dependency dark utility UI (`Launch-App.vbs` on Windows, `Launch-App.command` on macOS) with live inline SVG TPS sparkline, interactive visual walkthroughs with spotlight arrows, strict CSP (`script-src 'self'`), DNS-rebinding protection, and `ANTI_SLOP.md` compliance.
+- **Mod, Plugin & Modpack Manager (`launcher/addon_manager.py`):** Local import of `.jar` (Paper/Folia plugins auto-routed to `plugins/`, Fabric/NeoForge mods to `mods/`), vanilla datapack `.zip`, Modrinth `.mrpack` (safe override extraction, client-only skipping, SHA-512 verified downloads), and CurseForge `.zip` overrides, plus Modrinth v2 search and 1-click SHA-512 verified installs, enable/disable toggle, and remove.
+- **Headless Background Phone Remote & Auto-Idle-Hibernate (`launcher/process_runner.py`, `launcher/admin_panel.py`, `desktop/background_remote.py`):** Windowless, taskbar-free background host controlled from a phone browser with PIN protection, **Start / Eco Low-RAM Start / Sleep (~10 MB) / Stop (Free All RAM)** controls, and configurable automatic idle hibernation to `sleep_proxy.py`.
+- **Household & Older Device Support (`deploy/setup-mac.sh`, `docs/HOUSEHOLD_DEVICES_GUIDE.md`):** 2014 MacBook Air `--direct-temurin` fallback, dual-core auto-Paper selection, and low-RAM tuning.
 
-*Also includes all `v1.1.0` features: Per-Chunk Lag Culprit Isolation (`/piscalemc top`), Built-in `playit.gg` Public Tunnel Mode (`[9]`/`[10]`), and opt-in Smart Safe Idle Restarts (`idle-maintenance.safe-restart-after-hours`).*
+*Also includes all `v1.2.0` and `v1.1.0` features: Dual Java + Bedrock Wake-on-Demand (`sleep_proxy.py`), PIN-Protected Mobile Host Controls (`admin_panel.py`), Per-Chunk Lag Culprit Isolation (`/piscalemc top`), Built-in `playit.gg` Public Tunnel Mode, and opt-in Smart Safe Idle Restarts.*
 
 ---
 
@@ -59,8 +60,8 @@ sudo journalctl -u piscalemc.service -f
 
 | Check | Result |
 | :--- | :--- |
-| **Java 21 Gradle Build** | `PiScaleMC-1.2.0.jar` built cleanly with Temurin 21 + Gradle 8.10.2 |
-| **Automated Test Suite (`main`)** | **115+ PASSED** (JUnit 5 + `delta-prune` + `benchmark` + `launcher`) |
+| **Java 21 Gradle Build** | `PiScaleMC-1.3.0.jar` built cleanly with Temurin 21 + Gradle 8.10.2 |
+| **Automated Test Suite (`main`)** | **150+ PASSED** (56 JUnit 5 + 96 Python tests across `desktop/`, `launcher/`, `tools/delta-prune/`, `benchmark/`) |
 | **Live Paper 1.21.4 (build 232)** | Booted, hooked `DeltaTrackerBootstrap`, live profile switch, flushed `world.psdm`, **0 errors / 0 exceptions** |
 | **Live Folia 1.21.4 (build 6, `v1.2.0`)** | Auto-detected `Platform: Folia`, region-safe scheduling, `/piscalemc top`, telemetry & flush, **0 errors / 0 `UnsupportedOperationException`** |
 | **Real `.mca` Delta Pruning** | `3.55 MB / 3.62 MB` (**98.06% reclaimable**); `world-delta.tar.gz` = **`1.31%`** of raw; **8/8** dirty chunk NBT SHA-256 matched byte-for-byte |
@@ -93,7 +94,8 @@ Measured on Windows 11 (`i7-1165G7` 4c/8t, `-Xms4G -Xmx8G`, `127.0.0.1:25577`) �
 
 | Path | Description |
 | :--- | :--- |
-| [plugin/](plugin/) | Java 21 **Paper + Folia** plugin (`v1.2.0`, `folia-supported: true`): TPS governor, per-chunk lag culprit isolation (`/piscalemc top`), entity caps, `HostProfile`, modular `config.yml`, EssentialsX/CMI conflict yielding, opt-in safe idle restarts, telemetry collector, and `PSDM` delta tracker ([plugin/BUILD.md](plugin/BUILD.md)) |
+| [plugin/](plugin/) | Java 21 **Paper + Folia** plugin (`v1.3.0`, `folia-supported: true`): TPS governor, per-chunk lag culprit isolation (`/piscalemc top`), entity caps, `HostProfile`, modular `config.yml`, EssentialsX/CMI conflict yielding, opt-in safe idle restarts, telemetry collector, and `PSDM` delta tracker ([plugin/BUILD.md](plugin/BUILD.md)) |
+| [desktop/](desktop/) | Zero-dependency Desktop App (`app_server.py`, `Launch-App.vbs`, `Launch-App.command`, `background_remote.py`, `Start-Background-Remote.vbs`, `Stop-Background-Remote.vbs`) with live TPS sparkline, visual spotlight guides, Addons Manager UI, and Headless Phone Remote UI |
 | [tools/delta-prune/](tools/delta-prune/) | Zero-dependency Python 3 CLI (`inspect`, `prune`, `pack`, `restore`, `report`, `bench`) matching `DeltaManifestCodec.java` byte-for-byte ([tools/delta-prune/README.md](tools/delta-prune/README.md)) |
 | [launcher/](launcher/) | Cross-platform double-click control panel (`manage_server.py` with GitHub Release SHA-256 auto-download, `playit.gg` tunnel mode, `sleep_proxy.py` dual Java TCP + Bedrock UDP wake proxy, `admin_panel.py` PIN-protected mobile host controls), adaptive CPU×RAM protocol selector (`hardware_protocol.py` v2), toggles, Owners/Admins/Whitelist, and built-in tutorials ([launcher/README.md](launcher/README.md)) |
 | [deploy/](deploy/) | Pi 5 & macOS setup (`setup-pi.sh`, `setup-mac.sh`), cross-platform RAM auto-heap launcher (`start.sh`), `piscalemc.service`, `usb-vault-backup.sh`, `pi5-fan-curve.conf`, Windows helpers, and [deploy/PI5_QUICKSTART.md](deploy/PI5_QUICKSTART.md) |
