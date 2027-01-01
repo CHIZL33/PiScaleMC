@@ -365,9 +365,11 @@ class TestDesktopAppServer(unittest.TestCase):
         self.assertIn('id="tour-highlight"', html)
         self.assertIn('id="tour-arrow-svg"', html)
         self.assertIn('id="guides-visual-list"', html)
+        self.assertIn('id="ov-tps-svg"', html)
         self.assertIn("VISUAL_TOURS", js)
         self.assertIn("buildFlowDiagramSvg", js)
         self.assertIn("positionTourStep", js)
+        self.assertIn("renderTpsSparkline", js)
 
         # AS-10: Zero shell=True in desktop Python source files
         for py_file in (DESKTOP_DIR / "app_server.py", DESKTOP_DIR / "PiScaleMC.pyw"):

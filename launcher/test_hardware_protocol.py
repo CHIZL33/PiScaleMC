@@ -41,6 +41,23 @@ class TestHardwareProtocol(unittest.TestCase):
         self.assertEqual(p["heap_gb"], 2)
         self.assertLessEqual(p["view_distance"], 6)
 
+    def test_2014_macbook_air_4gb_and_8gb(self) -> None:
+        mba_4g = hp.select_protocol(cores=4, physical_cores=2, ram_mb=4096)
+        self.assertEqual(mba_4g["name"], "SURVIVAL_TINY")
+        self.assertEqual(mba_4g["engine"], "paper")
+        self.assertEqual(mba_4g["heap_gb"], 2)
+        self.assertEqual(mba_4g["jvm_pause_target_ms"], 50)
+        self.assertIsNotNone(mba_4g["alternative_core_hint"])
+        self.assertIn("PumpkinMC", mba_4g["alternative_core_hint"])
+        self.assertIn("FerriteCore", mba_4g["alternative_core_hint"])
+
+        mba_8g = hp.select_protocol(cores=4, physical_cores=2, ram_mb=8192)
+        self.assertEqual(mba_8g["name"], "SURVIVAL_TINY")
+        self.assertEqual(mba_8g["engine"], "paper")
+        self.assertEqual(mba_8g["heap_gb"], 4)
+        self.assertEqual(mba_8g["jvm_pause_target_ms"], 200)
+        self.assertIsNone(mba_8g["alternative_core_hint"])
+
     def test_survival_tiny(self) -> None:
         p = hp.select_protocol(cores=2, physical_cores=2, ram_mb=4096)
         self.assertEqual(p["name"], "SURVIVAL_TINY")

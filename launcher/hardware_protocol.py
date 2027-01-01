@@ -290,12 +290,27 @@ def select_protocol(
     elif storage_clean == "microsd":
         reasons.append("microSD-class latency: enable tmpfs write-coalescing + delta-prune backups")
 
+    # Anvil-MC / low-end 4GB advisory: tighter G1GC pause target + optional Rust/Fabric cores
+    if safe_ram_mb <= 4608:
+        jvm_pause_target_ms = 50
+        alternative_core_hint: Optional[str] = (
+            "For 2-4GB hosts needing even lower RAM, consider PumpkinMC "
+            "(Rust, ~100MB idle, experimental vanilla/plugin parity) or "
+            "Fabric + FerriteCore + Lithium (~10-15% lower RAM)."
+        )
+        reasons.append("<=4GB RAM: using tighter 50ms G1GC pause target; consider PumpkinMC or Fabric+FerriteCore if RAM gets tight")
+    else:
+        jvm_pause_target_ms = 200
+        alternative_core_hint = None
+
     return {
         "name": name,
         "engine": engine,
         "profile": profile,
         "gc": gc,
         "heap_gb": heap_gb,
+        "jvm_pause_target_ms": jvm_pause_target_ms,
+        "alternative_core_hint": alternative_core_hint,
         "view_distance": view_distance,
         "simulation_distance": simulation_distance,
         "max_players": max_players,

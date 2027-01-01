@@ -6,6 +6,7 @@
 set -euo pipefail
 
 ENGINE="folia"
+ENGINE_EXPLICIT=0
 PROFILE="vanilla-faithful"
 MC_VERSION="1.21.4"
 INSTALL_DIR="${HOME}/piscalemc-server"
@@ -13,6 +14,7 @@ DRY_RUN=0
 FORCE_CONFIGS=0
 FORCE_SPARK=0
 WITH_ADDONS=0
+DIRECT_TEMURIN=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
@@ -20,11 +22,12 @@ usage() {
 Usage: setup-mac.sh [OPTIONS]
 
 Options:
-  --engine folia|paper          Server engine to install (default: folia)
+  --engine folia|paper          Server engine to install (default: auto; paper on <=2 physical cores, else folia)
   --profile vanilla-faithful|extreme
                                 Config profile to install (default: vanilla-faithful)
   --mc-version <ver|latest>     Minecraft version (default: 1.21.4; 'latest' may pull untested 26.x)
   --install-dir <path>          Installation directory (default: ~/piscalemc-server)
+  --direct-temurin              Download Adoptium Temurin OpenJDK 21 JRE directly (great for macOS 11/12)
   --with-addons                 Download trusted community addon (LuckPerms)
   --force-configs               Overwrite existing server config files
   --force-spark                 Download spark jar even on Paper 1.21+ (which bundles spark)
@@ -58,6 +61,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --engine)
       ENGINE="${2:?missing value for --engine}"
+      ENGINE_EXPLICIT=1
       shift 2
       ;;
     --profile)
@@ -71,6 +75,10 @@ while [[ $# -gt 0 ]]; do
     --install-dir)
       INSTALL_DIR="${2:?missing value for --install-dir}"
       shift 2
+      ;;
+    --direct-temurin)
+      DIRECT_TEMURIN=1
+      shift
       ;;
     --with-addons)
       WITH_ADDONS=1
@@ -122,8 +130,59 @@ elif [[ "$ARCH" == "x86_64" ]]; then
   log "Intel Mac detected — OpenJDK 21 x86_64 works great (keep plugged in & cool!)."
 fi
 
-# 1. Check / install Homebrew packages
-if command -v brew >/dev/null 2>&1; then
+# Auto-select Paper on <=2 physical cores (e.g. 2014 MacBook Air) unless --engine was explicitly set
+if [[ "$ENGINE_EXPLICIT" -eq 0 ]]; then
+  PHYS_CORES=""
+  if [[ "$OS_NAME" == "Darwin" ]]; then
+    PHYS_CORES="$(sysctl -n hw.physicalcpu 2>/dev/null || true)"
+  fi
+  if [[ -n "$PHYS_CORES" && "$PHYS_CORES" =~ ^[0-9]+$ && "$PHYS_CORES" -le 2 ]]; then
+    ENGINE="paper"
+    log "Detected ${PHYS_CORES} physical core(s) — auto-selecting 'paper' (avoids Folia thread-pool overhead on dual-core Macs)."
+  fi
+fi
+
+# Detect macOS version for Big Sur / Monterey Homebrew caveat
+MACOS_MAJOR=0
+if [[ "$OS_NAME" == "Darwin" ]] && command -v sw_vers >/dev/null 2>&1; then
+  MACOS_VER="$(sw_vers -productVersion 2>/dev/null || echo "0")"
+  MACOS_MAJOR="${MACOS_VER%%.*}"
+  if [[ "$MACOS_MAJOR" =~ ^[0-9]+$ && "$MACOS_MAJOR" -lt 13 ]]; then
+    log "macOS ${MACOS_VER} detected (<13): Homebrew dropped support for older macOS — using direct Adoptium Temurin OpenJDK 21 download."
+    DIRECT_TEMURIN=1
+  fi
+fi
+
+TEMURIN_ARCH="x64"
+if [[ "$ARCH" == "arm64" ]]; then
+  TEMURIN_ARCH="aarch64"
+fi
+TEMURIN_URL="https://api.adoptium.net/v3/binary/latest/21/ga/mac/${TEMURIN_ARCH}/jre/hotspot/normal/eclipse"
+
+# 1. Check / install Java 21 + curl + jq
+JAVA_HINT="java"
+if [[ "$DIRECT_TEMURIN" -eq 1 ]] || ! command -v brew >/dev/null 2>&1; then
+  if ! command -v brew >/dev/null 2>&1 && [[ "$DIRECT_TEMURIN" -eq 0 ]]; then
+    warn "Homebrew not found — falling back to direct Adoptium Temurin OpenJDK 21 JRE download into ${INSTALL_DIR}/jdk21."
+  fi
+  run_cmd mkdir -p "${INSTALL_DIR}/jdk21"
+  TEMURIN_TGZ="${INSTALL_DIR}/jdk21/temurin21.tar.gz"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    printf '[dry-run] curl -fsSL -L "%s" -o "%s"\n' "$TEMURIN_URL" "$TEMURIN_TGZ"
+    printf '[dry-run] tar -xzf "%s" -C "%s/jdk21" --strip-components=1\n' "$TEMURIN_TGZ" "$INSTALL_DIR"
+    JAVA_HINT="${INSTALL_DIR}/jdk21/Contents/Home/bin/java"
+  else
+    log "Downloading Adoptium Temurin OpenJDK 21 JRE (${TEMURIN_ARCH}) into ${INSTALL_DIR}/jdk21..."
+    curl -fsSL -L --retry 3 --retry-delay 2 "$TEMURIN_URL" -o "$TEMURIN_TGZ"
+    tar -xzf "$TEMURIN_TGZ" -C "${INSTALL_DIR}/jdk21" --strip-components=1
+    rm -f "$TEMURIN_TGZ"
+    if [[ -x "${INSTALL_DIR}/jdk21/Contents/Home/bin/java" ]]; then
+      JAVA_HINT="${INSTALL_DIR}/jdk21/Contents/Home/bin/java"
+    elif [[ -x "${INSTALL_DIR}/jdk21/bin/java" ]]; then
+      JAVA_HINT="${INSTALL_DIR}/jdk21/bin/java"
+    fi
+  fi
+else
   BREW_PKGS=(openjdk@21 curl jq)
   for pkg in "${BREW_PKGS[@]}"; do
     if brew list --formula "$pkg" >/dev/null 2>&1; then
@@ -136,12 +195,7 @@ if command -v brew >/dev/null 2>&1; then
   BREW_PREFIX="$(brew --prefix openjdk@21 2>/dev/null || true)"
   if [[ -n "$BREW_PREFIX" && -x "${BREW_PREFIX}/bin/java" ]]; then
     JAVA_HINT="${BREW_PREFIX}/bin/java"
-  else
-    JAVA_HINT="java"
   fi
-else
-  warn "Homebrew not found. Install it from https://brew.sh/ then re-run (or install Temurin JDK 21, curl, jq manually)."
-  JAVA_HINT="java"
 fi
 
 # 2. Create server directories

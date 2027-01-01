@@ -54,7 +54,8 @@
     consoleSeq: 0,
     settingsLoaded: {},
     settingsDraft: {},
-    pollTimer: null
+    pollTimer: null,
+    tpsHistory: []
   };
 
   function el(id) {
@@ -161,6 +162,71 @@
     el("console-status").textContent = running ? (mode + " (pid " + proc.pid + ")") : "Idle";
   }
 
+  function renderTpsSparkline() {
+    var svg = el("ov-tps-svg");
+    var caption = el("ov-spark-caption");
+    if (!svg || !caption) { return; }
+    clearNode(svg);
+    var ns = "http://www.w3.org/2000/svg";
+    var w = 600;
+    var h = 72;
+    var padY = 6;
+    var usableH = h - padY * 2;
+
+    // Reference lines: 20 TPS (top) and 15 TPS (warning threshold)
+    [20, 15].forEach(function (refTps) {
+      var refY = Math.round(padY + ((20 - refTps) / 20) * usableH);
+      var line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", "0");
+      line.setAttribute("y1", String(refY));
+      line.setAttribute("x2", String(w));
+      line.setAttribute("y2", String(refY));
+      line.setAttribute("stroke", "#23272E");
+      line.setAttribute("stroke-width", "1");
+      if (refTps === 15) {
+        line.setAttribute("stroke-dasharray", "4 4");
+      }
+      svg.appendChild(line);
+    });
+
+    var samples = state.tpsHistory;
+    if (samples.length === 0) {
+      caption.textContent = "Waiting for live samples";
+      return;
+    }
+
+    var latest = samples[samples.length - 1];
+    var minVal = latest;
+    samples.forEach(function (v) {
+      if (v < minVal) { minVal = v; }
+    });
+    var strokeColor = latest < 15 ? "#EF4444" : (latest < 18 ? "#EAB308" : "#22C55E");
+
+    var points = [];
+    if (samples.length === 1) {
+      var singleY = padY + ((20 - latest) / 20) * usableH;
+      points.push("0," + singleY.toFixed(1));
+      points.push(w + "," + singleY.toFixed(1));
+    } else {
+      samples.forEach(function (val, idx) {
+        var x = (idx / (samples.length - 1)) * w;
+        var y = padY + ((20 - val) / 20) * usableH;
+        points.push(x.toFixed(1) + "," + y.toFixed(1));
+      });
+    }
+
+    var poly = document.createElementNS(ns, "polyline");
+    poly.setAttribute("fill", "none");
+    poly.setAttribute("stroke", strokeColor);
+    poly.setAttribute("stroke-width", "2");
+    poly.setAttribute("stroke-linejoin", "round");
+    poly.setAttribute("stroke-linecap", "round");
+    poly.setAttribute("points", points.join(" "));
+    svg.appendChild(poly);
+
+    caption.textContent = "Latest: " + latest.toFixed(1) + " TPS (min " + minVal.toFixed(1) + " / " + samples.length + " samples)";
+  }
+
   function renderOverview(data) {
     var proc = data.process || {};
     var t = data.telemetry;
@@ -171,6 +237,19 @@
     updateProcessChrome(proc);
     el("ov-state").textContent = proc.running ? (proc.mode === "sleep-proxy" ? "Sleeping" : "Running") : "Not running";
     var liveTelemetry = proc.running && proc.mode !== "sleep-proxy" ? t : null;
+    if (liveTelemetry && liveTelemetry.tps !== undefined && liveTelemetry.tps !== null) {
+      var parsedTps = Number(liveTelemetry.tps);
+      if (isFinite(parsedTps)) {
+        var clamped = Math.max(0, Math.min(20, parsedTps));
+        state.tpsHistory.push(clamped);
+        if (state.tpsHistory.length > 30) {
+          state.tpsHistory.shift();
+        }
+      }
+    } else if (!proc.running) {
+      state.tpsHistory = [];
+    }
+    renderTpsSparkline();
     el("ov-tps").textContent = (liveTelemetry && liveTelemetry.tps !== undefined && liveTelemetry.tps !== null) ? String(liveTelemetry.tps) : "—";
 
     if (liveTelemetry && liveTelemetry.memory_used_mb !== undefined && liveTelemetry.memory_max_mb) {
