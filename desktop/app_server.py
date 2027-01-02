@@ -41,6 +41,7 @@ for _p in (LAUNCHER_DIR, DESKTOP_DIR):
         sys.path.insert(0, str(_p))
 
 import addon_manager as am  # noqa: E402
+import admin_panel as ap  # noqa: E402
 import background_remote as bg  # noqa: E402
 import domain_dns as dd  # noqa: E402
 import hardware_protocol as hp  # noqa: E402
@@ -510,7 +511,37 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, list_backups(state.server_dir))
                 return
             if path == "/api/tunnel":
-                self._send_json(HTTPStatus.OK, state.get_cached_tunnel_info(refresh=True))
+                info = dict(state.get_cached_tunnel_info(refresh=True))
+                lan_ip = ap.detect_lan_ip()
+                info["lan_ip"] = lan_ip
+                info["fallbacks"] = [
+                    {
+                        "name": "Same Wi-Fi / Hotspot LAN",
+                        "tag": "Zero tunnel",
+                        "detail": f"Java: {lan_ip}:25565  |  Bedrock: {lan_ip}:19132 (same Wi-Fi, Private profile on Windows).",
+                    },
+                    {
+                        "name": "Free playit.gg Address (No Domain)",
+                        "tag": "Easiest public",
+                        "detail": "Share the free *.gl.joinmc.link (Java) and *.gl.at.ply.gg:<port> (Bedrock) directly.",
+                    },
+                    {
+                        "name": "Tailscale (Phone / CGNAT / No playit)",
+                        "tag": "Best fallback",
+                        "detail": "Encrypted mesh on Windows, macOS, Linux, Pi, Android & iOS. Share only the host; join 100.x.y.z.",
+                    },
+                    {
+                        "name": "Free DuckDNS + Port Forward",
+                        "tag": "Default ports",
+                        "detail": "If not behind CGNAT, forward TCP 25565 + UDP 19132 and point yourname.duckdns.org home.",
+                    },
+                    {
+                        "name": "Oracle Free VPS / SSH Tunnel",
+                        "tag": "Static IPv4",
+                        "detail": "Run Velocity + Geyser or zrok/FRP/SSH -R over Tailscale to hide your home IP without playit.gg.",
+                    },
+                ]
+                self._send_json(HTTPStatus.OK, info)
                 return
             if path == "/api/guides":
                 guides = [{"key": k, "title": v[0], "body": v[1]} for k, v in ms.TUTORIALS.items()]

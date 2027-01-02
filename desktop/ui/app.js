@@ -973,6 +973,25 @@
         row.appendChild(make("span", "mono muted", t.target));
         tbl.appendChild(row);
       });
+
+      var lanIp = data.lan_ip || "127.0.0.1";
+      el("fb-lan-java").textContent = lanIp + ":25565";
+      el("fb-lan-bedrock").textContent = lanIp + ":19132";
+      var fbBox = el("tunnel-fallbacks-list");
+      clearNode(fbBox);
+      (data.fallbacks || []).forEach(function (fb) {
+        var row = make("div", "list-row");
+        var left = make("div", "addon-meta");
+        var head = make("div", "addon-head");
+        head.appendChild(make("span", null, fb.name || ""));
+        if (fb.tag) {
+          head.appendChild(make("span", "badge badge-subtle", fb.tag));
+        }
+        left.appendChild(head);
+        left.appendChild(make("div", "addon-desc", fb.detail || ""));
+        row.appendChild(left);
+        fbBox.appendChild(row);
+      });
     }).catch(function (err) {
       showNotice("Failed to load tunnel info: " + err.message, "error");
     });
@@ -1038,6 +1057,25 @@
         { view: "addons", selector: ".nav-item[data-view='addons']", label: "Addons Tab", title: "Open Addons", desc: "Import local .jar/.mrpack/.zip files or search Modrinth with SHA-512 verification." },
         { view: "addons", selector: "#addon-search-form", label: "Search Mods", title: "Find Plugins or Mods", desc: "Pick Paper/Folia for plugins or Fabric/NeoForge for mods, then install in one click." },
         { view: "remote", selector: "#remote-start-btn", label: "Phone Mode", title: "Start Background Remote", desc: "Launch silent phone controls with no taskbar icon and auto-sleep when empty." }
+      ]
+    },
+    {
+      id: "custom-domain-free",
+      title: "Connect Your Own Domain for Free (No playit.gg Premium)",
+      summary: "Unwrap *.gl.joinmc.link and add standard SRV + CNAME records at Name.com or Cloudflare.",
+      steps: [
+        { view: "tunnel", selector: "#dns-plan-form", label: "Enter Tunnel", title: "Enter Domain & Free Tunnel", desc: "Type your domain (e.g. play.example.com), pick your DNS provider, and paste your free playit.gg Java address." },
+        { view: "tunnel", selector: "#dns-generate-btn", label: "Unwrap SRV", title: "Generate Free DNS Records", desc: "Unwraps *.gl.joinmc.link automatically and outputs copy-paste SRV (Java) + CNAME (Bedrock) records." },
+        { view: "tunnel", selector: "#dns-verify-btn", label: "Verify DNS", title: "Verify Live DNS", desc: "After saving records at your registrar, click Verify Live DNS to confirm resolution." }
+      ]
+    },
+    {
+      id: "no-domain-fallbacks",
+      title: "No Domain, Phone, or Can't Run playit.gg",
+      summary: "Use Same Wi-Fi LAN, free playit.gg address, Tailscale, DuckDNS, or Phone Remote.",
+      steps: [
+        { view: "tunnel", selector: "#tunnel-fallbacks-panel", label: "Fallbacks", title: "Check Free Fallback Options", desc: "Copy your live LAN IP for same Wi-Fi play, or pick Tailscale/DuckDNS/Oracle Free VM." },
+        { view: "remote", selector: ".nav-item[data-view='remote']", label: "Phone Remote", title: "Control From Phone", desc: "iOS suspends background servers, so use your phone as the encrypted remote controller over Wi-Fi or Tailscale." }
       ]
     }
   ];
@@ -1670,6 +1708,22 @@
     if (navigator.clipboard && cmd && cmd !== "—") {
       navigator.clipboard.writeText(cmd).then(function () {
         showNotice("Copied install command.", "ok");
+      }).catch(function () {});
+    }
+  });
+  el("fb-copy-java").addEventListener("click", function () {
+    var v = el("fb-lan-java").textContent || "";
+    if (navigator.clipboard && v && v !== "—") {
+      navigator.clipboard.writeText(v).then(function () {
+        showNotice("Copied Java LAN address.", "ok");
+      }).catch(function () {});
+    }
+  });
+  el("fb-copy-bedrock").addEventListener("click", function () {
+    var v = el("fb-lan-bedrock").textContent || "";
+    if (navigator.clipboard && v && v !== "—") {
+      navigator.clipboard.writeText(v).then(function () {
+        showNotice("Copied Bedrock LAN address.", "ok");
       }).catch(function () {});
     }
   });

@@ -283,7 +283,10 @@ class TestDesktopAppServer(unittest.TestCase):
 
         s_tunnel, _, b_tunnel = _http_request(f"{self.base_url}/api/tunnel")
         self.assertEqual(s_tunnel, 200)
-        self.assertEqual(len(json.loads(b_tunnel)["tunnels"]), 2)
+        t_data = json.loads(b_tunnel)
+        self.assertEqual(len(t_data["tunnels"]), 2)
+        self.assertIn("lan_ip", t_data)
+        self.assertGreaterEqual(len(t_data["fallbacks"]), 4)
 
         s_guides, _, b_guides = _http_request(f"{self.base_url}/api/guides")
         self.assertEqual(s_guides, 200)

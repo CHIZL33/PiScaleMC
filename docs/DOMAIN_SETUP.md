@@ -190,6 +190,7 @@ Then in GitHub: **Repo → Settings → Pages → Custom domain** → enter `doc
 
 ## Quick Checklist Before Inviting Friends
 
+- [ ] No domain, on a phone, or can't run `playit.gg`? See [NO_DOMAIN_AND_FALLBACK_GUIDE.md](NO_DOMAIN_AND_FALLBACK_GUIDE.md) for Tailscale, LAN/hotspot, DuckDNS, and Oracle Free VM fallbacks.
 - [ ] `play.example.com` resolves to the intended IP (`nslookup play.example.com`) and is **DNS only (gray cloud)**.
 - [ ] Java Edition joins on `play.example.com` (`TCP 25565`, or via `_minecraft._tcp.play` SRV on free `playit.gg`).
 - [ ] Bedrock Edition joins on `play.example.com` port `19132` (direct DNS) — OR on **`bedrock.example.com` port `<BEDROCK_PORT>`** (free `playit.gg`, since Bedrock ignores SRV records).
