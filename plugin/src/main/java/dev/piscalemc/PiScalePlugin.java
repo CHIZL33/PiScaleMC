@@ -15,6 +15,7 @@ import dev.piscalemc.hub.HubNpcManager;
 import dev.piscalemc.hub.HubPortalListener;
 import dev.piscalemc.hub.HubProtectionListener;
 import dev.piscalemc.hub.LastLocationStore;
+import dev.piscalemc.hub.OriginsChatHelper;
 import dev.piscalemc.hub.SafeRtpService;
 import dev.piscalemc.hub.StarterHubIsland;
 import dev.piscalemc.maintenance.IdleMaintenanceScheduler;
@@ -283,6 +284,14 @@ public final class PiScalePlugin extends JavaPlugin {
             PluginCommand hubCmd = getCommand(hubCmdName);
             if (hubCmd != null) {
                 hubCmd.setExecutor(hubCommands);
+            }
+        }
+        OriginsChatHelper originsChat = new OriginsChatHelper();
+        for (String oCmdName : new String[]{"origins", "pickorigin"}) {
+            PluginCommand oCmd = getCommand(oCmdName);
+            if (oCmd != null) {
+                oCmd.setExecutor(originsChat);
+                oCmd.setTabCompleter(originsChat);
             }
         }
 

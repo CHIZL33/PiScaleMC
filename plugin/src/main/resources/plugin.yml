@@ -39,6 +39,15 @@ commands:
     usage: /tutorial
     aliases: [guide, howto]
     permission: piscalemc.hub
+  origins:
+    description: Browse all Origins-Reborn choices clearly in chat (Bedrock-friendly).
+    usage: /origins [name]
+    aliases: [originlist]
+    permission: piscalemc.hub
+  pickorigin:
+    description: Choose your Origin cleanly through chat (Bedrock-friendly).
+    usage: /pickorigin <name>
+    permission: piscalemc.hub
   sethome:
     description: Save a named home at your current location.
     usage: /sethome [name]

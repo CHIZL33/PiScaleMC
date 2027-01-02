@@ -139,7 +139,9 @@ public final class HubTutorial {
         player.sendMessage(
                 Component.text("  Tip: ", NamedTextColor.GOLD)
                         .append(clickableCommand("/tutorial", NamedTextColor.WHITE, true))
-                        .append(Component.text(" replays this anytime  |  ", NamedTextColor.GRAY))
+                        .append(Component.text(" replays this  |  ", NamedTextColor.GRAY))
+                        .append(clickableCommand("/origins", NamedTextColor.AQUA, true))
+                        .append(Component.text("  |  ", NamedTextColor.GRAY))
                         .append(clickableCommand("/rules", NamedTextColor.GREEN, true))
         );
         player.sendMessage(bar);

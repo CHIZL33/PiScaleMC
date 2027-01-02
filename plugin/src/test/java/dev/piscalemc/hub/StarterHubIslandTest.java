@@ -99,4 +99,12 @@ class StarterHubIslandTest {
         assertEquals(null, HubProtectionListener.resolveWorldGameMode(true, true, true));
         assertEquals(null, HubProtectionListener.resolveWorldGameMode(false, false, true));
     }
+
+    @Test
+    void originsChatHelperValidatesChoicesSafely() {
+        assertEquals("phantom", OriginsChatHelper.parseOriginChoice("Phantom", OriginsChatHelper.getOriginIds()));
+        assertEquals("avian", OriginsChatHelper.parseOriginChoice("origins:avian", OriginsChatHelper.getOriginIds()));
+        assertEquals(null, OriginsChatHelper.parseOriginChoice("dragon", OriginsChatHelper.getOriginIds()));
+        assertEquals(10, OriginsChatHelper.getOriginIds().size());
+    }
 }
