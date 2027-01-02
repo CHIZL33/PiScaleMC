@@ -843,6 +843,40 @@ class TestDesktopAppServer(unittest.TestCase):
         self.assertTrue(data["result"]["ok"])
         self.assertTrue(data["public_share"]["minekube"]["installed"])
 
+    def test_auto_shutoff_settings_endpoint_and_bounds(self) -> None:
+        headers = {"X-PiScale-CSRF": self.csrf}
+        s_get, _, b_get = _http_request(f"{self.base_url}/api/settings")
+        self.assertEqual(s_get, 200)
+        self.assertEqual(json.loads(b_get)["idle_shutoff_minutes"], 60)
+
+        s_nc, _, _ = _http_request(
+            f"{self.base_url}/api/settings/auto-shutoff",
+            method="POST",
+            body={"minutes": 30},
+        )
+        self.assertEqual(s_nc, 403)
+
+        s_bad, _, _ = _http_request(
+            f"{self.base_url}/api/settings/auto-shutoff",
+            method="POST",
+            headers=headers,
+            body={"minutes": 999},
+        )
+        self.assertEqual(s_bad, 400)
+
+        s_ok, _, b_ok = _http_request(
+            f"{self.base_url}/api/settings/auto-shutoff",
+            method="POST",
+            headers=headers,
+            body={"minutes": 120},
+        )
+        self.assertEqual(s_ok, 200)
+        self.assertEqual(json.loads(b_ok)["idle_shutoff_minutes"], 120)
+
+        s_get2, _, b_get2 = _http_request(f"{self.base_url}/api/settings")
+        self.assertEqual(s_get2, 200)
+        self.assertEqual(json.loads(b_get2)["idle_shutoff_minutes"], 120)
+
 
 if __name__ == "__main__":
     unittest.main()

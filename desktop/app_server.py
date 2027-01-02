@@ -60,6 +60,8 @@ from process_runner import (  # noqa: E402
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8790
 MAX_REQUEST_BODY_BYTES = 65536
+DEFAULT_IDLE_SHUTOFF_MINUTES = 60
+MAX_IDLE_SHUTOFF_MINUTES = 240
 MAX_ADDON_UPLOAD_BODY_BYTES = 45 * 1024 * 1024
 
 CSP_HEADER = (
@@ -278,6 +280,31 @@ def default_backup_runner(server_dir: Path) -> Tuple[bool, str]:
     return True, f"Created {output_archive.name}"
 
 
+def read_idle_shutoff_minutes(server_dir: Path) -> int:
+    cfg = server_dir / "plugins" / "PiScaleMC" / "auto-shutoff.json"
+    if not cfg.is_file():
+        return DEFAULT_IDLE_SHUTOFF_MINUTES
+    try:
+        loaded = json.loads(cfg.read_text(encoding="utf-8", errors="replace"))
+        val = loaded.get("idle_shutoff_minutes")
+        if isinstance(val, int) and not isinstance(val, bool) and 0 <= val <= MAX_IDLE_SHUTOFF_MINUTES:
+            return val
+    except (OSError, json.JSONDecodeError):
+        pass
+    return DEFAULT_IDLE_SHUTOFF_MINUTES
+
+
+def write_idle_shutoff_minutes(server_dir: Path, minutes: int) -> int:
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or not (0 <= minutes <= MAX_IDLE_SHUTOFF_MINUTES):
+        raise ValueError(f"minutes must be an integer between 0 and {MAX_IDLE_SHUTOFF_MINUTES}.")
+    cfg = server_dir / "plugins" / "PiScaleMC" / "auto-shutoff.json"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cfg.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"idle_shutoff_minutes": minutes}, indent=2) + "\n", encoding="utf-8", newline="\n")
+    tmp.replace(cfg)
+    return minutes
+
+
 def _call_phone_remote(
     server_dir: Path,
     method: str,
@@ -327,7 +354,7 @@ class AppState:
         self.backup_runner = backup_runner or default_backup_runner
         self.backup_lock = threading.Lock()
         self.probe_runner = probe_runner or hp.detect_and_select
-        self.procs = ProcessManager(server_dir)
+        self.procs = ProcessManager(server_dir, idle_hibernate_minutes=read_idle_shutoff_minutes(server_dir))
         self.playit = ps.PlayitAgentManager(server_dir)
         self._last_protocol: Optional[Dict[str, Any]] = None
         self._cached_hw: Optional[Dict[str, Any]] = None
@@ -576,6 +603,7 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, {
                     "properties": filtered,
                     "path": str(state.server_dir / "server.properties"),
+                    "idle_shutoff_minutes": read_idle_shutoff_minutes(state.server_dir),
                 })
                 return
             if path == "/api/players":
@@ -827,6 +855,39 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                     return
                 self._send_json(HTTPStatus.OK, {"sent": sent})
+                return
+
+            if path == "/api/settings/auto-shutoff":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                raw_min = body.get("minutes")
+                if isinstance(raw_min, bool) or not isinstance(raw_min, int):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "minutes must be an integer between 0 and 240."})
+                    return
+                try:
+                    minutes = write_idle_shutoff_minutes(state.server_dir, raw_min)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                state.procs.set_idle_hibernate(minutes)
+                remote_synced = False
+                try:
+                    r_resp = _call_phone_remote(
+                        state.server_dir,
+                        "POST",
+                        "/api/power",
+                        {"action": "set_idle_hibernate", "minutes": minutes},
+                        timeout=5.0,
+                    )
+                    remote_synced = bool(isinstance(r_resp, dict) and r_resp.get("ok"))
+                except RuntimeError:
+                    remote_synced = False
+                self._send_json(HTTPStatus.OK, {
+                    "ok": True,
+                    "idle_shutoff_minutes": minutes,
+                    "remote_synced": remote_synced,
+                })
                 return
 
             if path == "/api/settings":

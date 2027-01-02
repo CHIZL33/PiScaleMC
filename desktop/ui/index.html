@@ -237,6 +237,32 @@
 
         <!-- SETTINGS -->
         <section id="view-settings" class="view hidden">
+          <div class="panel" id="auto-shutoff-panel">
+            <div class="panel-header">
+              <span class="section-title">Auto-Shutoff (When Empty)</span>
+              <span id="auto-shutoff-badge" class="badge badge-ok">60 min</span>
+            </div>
+            <div class="ps-step">
+              <div class="ps-step-head">
+                <div>
+                  <div class="ps-step-title">Idle Sleep Timeout</div>
+                  <div class="ps-step-sub">Automatically puts the server to sleep when 0 players are online to save RAM and power. Applies live without restarting!</div>
+                </div>
+                <div class="row-actions">
+                  <select id="auto-shutoff-select" class="select" aria-label="Auto-shutoff timeout">
+                    <option value="0">Off (Never)</option>
+                    <option value="15">15 minutes</option>
+                    <option value="30">30 minutes</option>
+                    <option value="45">45 minutes</option>
+                    <option value="60" selected>1 hour (60 min)</option>
+                    <option value="120">2 hours (120 min)</option>
+                    <option value="240">4 hours (240 min)</option>
+                  </select>
+                  <button id="auto-shutoff-save-btn" class="btn btn-compact btn-primary" type="button">Save</button>
+                </div>
+              </div>
+            </div>
+          </div>
           <div id="settings-container" class="stack-md"></div>
           <div id="settings-save-bar" class="save-bar hidden">
             <span id="settings-dirty-text" class="mono">0 unsaved changes</span>

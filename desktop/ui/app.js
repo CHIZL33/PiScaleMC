@@ -460,10 +460,33 @@
     updateSaveBar();
   }
 
+  function renderAutoShutoff(minutes) {
+    var sel = el("auto-shutoff-select");
+    var badge = el("auto-shutoff-badge");
+    if (!sel || !badge) { return; }
+    var val = Number(minutes);
+    if (!isFinite(val) || val < 0) { val = 60; }
+    sel.value = String(val);
+    if (val === 0) {
+      badge.className = "badge badge-subtle";
+      badge.textContent = "Off";
+    } else if (val >= 60 && val % 60 === 0) {
+      var hrs = val / 60;
+      badge.className = "badge badge-ok";
+      badge.textContent = hrs + (hrs === 1 ? " hour" : " hours");
+    } else {
+      badge.className = "badge badge-ok";
+      badge.textContent = val + " min";
+    }
+  }
+
   function loadSettings() {
     return apiGet("/api/settings").then(function (data) {
       state.settingsLoaded = Object.assign({}, data.properties || {});
       state.settingsDraft = Object.assign({}, data.properties || {});
+      if (data.idle_shutoff_minutes !== undefined) {
+        renderAutoShutoff(data.idle_shutoff_minutes);
+      }
       renderSettings();
     }).catch(function (err) {
       showNotice("Failed to load settings: " + err.message, "error");
@@ -1679,6 +1702,21 @@
   el("settings-discard").addEventListener("click", function () {
     state.settingsDraft = Object.assign({}, state.settingsLoaded);
     renderSettings();
+  });
+
+  el("auto-shutoff-save-btn").addEventListener("click", function () {
+    var btn = el("auto-shutoff-save-btn");
+    var minutes = Number(el("auto-shutoff-select").value || 0);
+    btn.disabled = true;
+    apiPost("/api/settings/auto-shutoff", { minutes: minutes }).then(function (data) {
+      renderAutoShutoff(data.idle_shutoff_minutes);
+      var label = data.idle_shutoff_minutes === 0 ? "turned off" : ("set to " + data.idle_shutoff_minutes + " min");
+      showNotice("Auto-shutoff " + label + (data.remote_synced ? " (live on Phone Remote)." : "."), "ok");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    }).finally(function () {
+      btn.disabled = false;
+    });
   });
 
   el("settings-save").addEventListener("click", function () {
