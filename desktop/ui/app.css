@@ -779,6 +779,119 @@ select:focus-visible {
   word-break: break-all;
 }
 
+/* Custom Domain Free DNS panel */
+.dns-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.dns-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.field-group .input,
+.field-group .select {
+  width: 100%;
+}
+
+.dns-upstream {
+  padding: 8px 16px;
+  border-top: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--bg-console);
+  font-size: 12px;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.dns-record-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.dns-record-row:last-child {
+  border-bottom: none;
+}
+
+.dns-record-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dns-record-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dns-kv {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg-console);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  padding: 6px 10px;
+}
+
+.dns-kv-left {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dns-kv-key {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  width: 72px;
+  flex-shrink: 0;
+}
+
+.dns-kv-val {
+  font-size: 12px;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.dns-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.dns-warnings .notice {
+  margin-bottom: 0;
+  max-width: none;
+}
+
+.dns-subhead {
+  border-top: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+}
+
 /* Guides & Interactive Visual Walkthroughs */
 .small-inline {
   font-size: 12px;
@@ -1106,6 +1219,9 @@ select:focus-visible {
   }
   .kv-row .input[type="text"] {
     width: 200px;
+  }
+  .dns-grid {
+    grid-template-columns: 1fr;
   }
 }
 

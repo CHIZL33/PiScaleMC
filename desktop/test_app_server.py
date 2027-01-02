@@ -473,6 +473,131 @@ class TestDesktopAppServer(unittest.TestCase):
         s_bad, _, _ = _http_request(f"{self.base_url}/api/addons/project?id=bad/id!")
         self.assertEqual(s_bad, 400)
 
+    def test_tunnel_dns_plan_and_verify_endpoints(self) -> None:
+        from unittest import mock
+
+        headers = {"X-PiScale-CSRF": self.csrf}
+        fake_plan = {
+            "custom_domain": "play.example.com",
+            "apex": "example.com",
+            "subdomain": "play",
+            "provider": "name.com",
+            "records": [
+                {
+                    "purpose": "Java Edition (TCP)",
+                    "type": "SRV",
+                    "host": "_minecraft._tcp.play",
+                    "display_host": "_minecraft._tcp.play",
+                    "fqdn": "_minecraft._tcp.play.example.com",
+                    "priority": 0,
+                    "weight": 5,
+                    "port": 12345,
+                    "target": "relay.example.net",
+                    "ttl": 300,
+                    "answer": "5 12345 relay.example.net",
+                    "namecom_answer": "5 12345 relay.example.net",
+                    "proxy_status": "N/A",
+                    "note": "Put Priority (0) in its own field.",
+                }
+            ],
+            "warnings": ["Free playit.gg tunnels can change host/port if recreated."],
+            "java_connect": "play.example.com",
+            "bedrock_connect": "bedrock.example.com:19132",
+            "upstream_resolution": {
+                "host": "relay.example.net",
+                "port": 12345,
+                "unwrapped": True,
+                "note": "Unwrapped upstream SRV.",
+            },
+        }
+        fake_verify = {
+            "ok": True,
+            "custom_domain": "play.example.com",
+            "checks": [
+                {"name": "Java SRV Record", "ok": True, "detail": "Found -> relay.example.net:12345"},
+            ],
+            "srv_records": [{"priority": 0, "weight": 5, "port": 12345, "target": "relay.example.net"}],
+            "summary": "PASS (1/1 checks passed for play.example.com)",
+        }
+
+        # CSRF enforced on both POST endpoints
+        s_nc1, _, _ = _http_request(
+            f"{self.base_url}/api/tunnel/dns-plan",
+            method="POST",
+            body={"custom_domain": "play.example.com", "java_endpoint": "example.gl.joinmc.link"},
+        )
+        self.assertEqual(s_nc1, 403)
+        s_nc2, _, _ = _http_request(
+            f"{self.base_url}/api/tunnel/dns-verify",
+            method="POST",
+            body={"custom_domain": "play.example.com"},
+        )
+        self.assertEqual(s_nc2, 403)
+
+        with (
+            mock.patch.object(app_server.dd, "generate_dns_records", return_value=fake_plan) as m_plan,
+            mock.patch.object(app_server.dd, "verify_custom_domain_dns", return_value=fake_verify) as m_verify,
+        ):
+            s_plan, _, b_plan = _http_request(
+                f"{self.base_url}/api/tunnel/dns-plan",
+                method="POST",
+                headers=headers,
+                body={
+                    "custom_domain": "play.example.com",
+                    "java_endpoint": "example.gl.joinmc.link",
+                    "bedrock_endpoint": "example.gl.at.ply.gg:19132",
+                    "provider": "name.com",
+                },
+            )
+            self.assertEqual(s_plan, 200)
+            self.assertEqual(json.loads(b_plan)["records"][0]["answer"], "5 12345 relay.example.net")
+            m_plan.assert_called_once_with(
+                custom_domain="play.example.com",
+                java_endpoint="example.gl.joinmc.link",
+                bedrock_endpoint="example.gl.at.ply.gg:19132",
+                provider="name.com",
+            )
+
+            s_ver, _, b_ver = _http_request(
+                f"{self.base_url}/api/tunnel/dns-verify",
+                method="POST",
+                headers=headers,
+                body={
+                    "custom_domain": "play.example.com",
+                    "expected_java_host": "relay.example.net",
+                    "expected_java_port": 12345,
+                    "bedrock_domain": "bedrock.example.com",
+                },
+            )
+            self.assertEqual(s_ver, 200)
+            self.assertTrue(json.loads(b_ver)["ok"])
+            m_verify.assert_called_once_with(
+                custom_domain="play.example.com",
+                expected_java_host="relay.example.net",
+                expected_java_port=12345,
+                bedrock_domain="bedrock.example.com",
+            )
+
+        # Invalid expected_java_port returns 400
+        s_bad_port, _, _ = _http_request(
+            f"{self.base_url}/api/tunnel/dns-verify",
+            method="POST",
+            headers=headers,
+            body={"custom_domain": "play.example.com", "expected_java_port": 99999},
+        )
+        self.assertEqual(s_bad_port, 400)
+
+        # ValueError from domain_dns maps to 400
+        with mock.patch.object(app_server.dd, "generate_dns_records", side_effect=ValueError("Bad domain")):
+            s_err, _, b_err = _http_request(
+                f"{self.base_url}/api/tunnel/dns-plan",
+                method="POST",
+                headers=headers,
+                body={"custom_domain": "bad", "java_endpoint": "example.gl.joinmc.link"},
+            )
+            self.assertEqual(s_err, 400)
+            self.assertIn("Bad domain", json.loads(b_err)["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

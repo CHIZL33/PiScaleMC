@@ -42,6 +42,7 @@ for _p in (LAUNCHER_DIR, DESKTOP_DIR):
 
 import addon_manager as am  # noqa: E402
 import background_remote as bg  # noqa: E402
+import domain_dns as dd  # noqa: E402
 import hardware_protocol as hp  # noqa: E402
 import manage_server as ms  # noqa: E402
 from process_runner import (  # noqa: E402
@@ -775,6 +776,58 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 proto = state.get_hardware_summary(probe=False)
                 props = hp.apply_protocol_to_properties(state.server_dir, proto)
                 self._send_json(HTTPStatus.OK, {"applied": proto["name"], "properties": props})
+                return
+
+            if path == "/api/tunnel/dns-plan":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                custom_domain = str(body.get("custom_domain", ""))
+                java_endpoint = str(body.get("java_endpoint", ""))
+                bedrock_endpoint = str(body.get("bedrock_endpoint", ""))
+                provider = str(body.get("provider", "name.com"))
+                try:
+                    plan = dd.generate_dns_records(
+                        custom_domain=custom_domain,
+                        java_endpoint=java_endpoint,
+                        bedrock_endpoint=bedrock_endpoint,
+                        provider=provider,
+                    )
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, plan)
+                return
+
+            if path == "/api/tunnel/dns-verify":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                custom_domain = str(body.get("custom_domain", ""))
+                expected_java_host = str(body.get("expected_java_host", ""))
+                bedrock_domain = str(body.get("bedrock_domain", ""))
+                exp_port_raw = body.get("expected_java_port")
+                expected_java_port: Optional[int] = None
+                if exp_port_raw not in (None, ""):
+                    if isinstance(exp_port_raw, bool) or not str(exp_port_raw).strip().isdigit():
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid expected_java_port."})
+                        return
+                    parsed_port = int(str(exp_port_raw).strip())
+                    if not (1 <= parsed_port <= 65535):
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "expected_java_port must be between 1 and 65535."})
+                        return
+                    expected_java_port = parsed_port
+                try:
+                    result = dd.verify_custom_domain_dns(
+                        custom_domain=custom_domain,
+                        expected_java_host=expected_java_host,
+                        expected_java_port=expected_java_port,
+                        bedrock_domain=bedrock_domain,
+                    )
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, result)
                 return
 
             if path == "/api/backups/run":

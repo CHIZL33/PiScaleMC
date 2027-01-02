@@ -60,6 +60,7 @@
     tpsHistory: [],
     remotePin: "",
     remotePinRevealed: false,
+    lastDnsPlan: null,
     browser: {
       projectType: "plugin",
       sort: "downloads",
@@ -1671,6 +1672,198 @@
         showNotice("Copied install command.", "ok");
       }).catch(function () {});
     }
+  });
+
+  function copyDnsValue(value, btn, defaultLabel, noticeMsg) {
+    if (!value) { return; }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(String(value)).then(function () {
+        btn.textContent = "Copied";
+        showNotice(noticeMsg, "ok");
+        window.setTimeout(function () {
+          btn.textContent = defaultLabel;
+        }, 1200);
+      }).catch(function () {
+        showNotice("Clipboard write failed. Select and copy manually.", "warn");
+      });
+    } else {
+      showNotice("Clipboard API unavailable. Select and copy manually.", "warn");
+    }
+  }
+
+  function makeDnsCopyField(label, value, copyLabel) {
+    var wrap = make("div", "dns-kv");
+    var left = make("div", "dns-kv-left");
+    left.appendChild(make("span", "dns-kv-key", label));
+    left.appendChild(make("code", "dns-kv-val mono", value));
+    wrap.appendChild(left);
+    var btn = make("button", "btn btn-compact btn-secondary", copyLabel);
+    btn.type = "button";
+    btn.addEventListener("click", function () {
+      copyDnsValue(value, btn, copyLabel, "Copied " + label + ".");
+    });
+    wrap.appendChild(btn);
+    return wrap;
+  }
+
+  function renderDnsPlan(plan) {
+    var box = el("dns-plan-results");
+    var badge = el("dns-status-badge");
+    var upstreamNote = el("dns-upstream-note");
+    var connectList = el("dns-connect-list");
+    var recordsList = el("dns-records-list");
+    var warningsList = el("dns-warnings-list");
+
+    box.classList.remove("hidden");
+    badge.className = "badge badge-ok";
+    badge.textContent = plan.provider || "ready";
+
+    var up = plan.upstream_resolution || {};
+    upstreamNote.textContent = up.note || ("Target: " + (up.host || "—") + (up.port ? (":" + up.port) : ""));
+
+    clearNode(connectList);
+    if (plan.java_connect) {
+      var jr = make("div", "kv-row");
+      jr.appendChild(make("span", "kv-key", "Java Connect Address"));
+      jr.appendChild(make("span", "kv-val mono", plan.java_connect));
+      connectList.appendChild(jr);
+    }
+    if (plan.bedrock_connect) {
+      var br = make("div", "kv-row");
+      br.appendChild(make("span", "kv-key", "Bedrock Connect Address"));
+      br.appendChild(make("span", "kv-val mono", plan.bedrock_connect));
+      connectList.appendChild(br);
+    }
+
+    clearNode(recordsList);
+    (plan.records || []).forEach(function (rec) {
+      var row = make("div", "dns-record-row");
+      var head = make("div", "dns-record-head");
+      var left = make("div", "addon-head");
+      left.appendChild(make("span", "badge badge-ok mono", rec.type || "DNS"));
+      left.appendChild(make("span", null, rec.purpose || "Record"));
+      if (rec.priority !== null && rec.priority !== undefined) {
+        left.appendChild(make("span", "badge badge-subtle mono", "PRI " + rec.priority));
+      }
+      if (rec.ttl) {
+        left.appendChild(make("span", "badge badge-subtle mono", "TTL " + rec.ttl));
+      }
+      if (rec.proxy_status && rec.proxy_status !== "N/A") {
+        left.appendChild(make("span", "badge badge-warn", rec.proxy_status));
+      }
+      head.appendChild(left);
+      row.appendChild(head);
+
+      var fields = make("div", "dns-record-fields");
+      fields.appendChild(makeDnsCopyField("Host", String(rec.display_host || rec.host || ""), "Copy Host"));
+      fields.appendChild(makeDnsCopyField("Answer", String(rec.answer || ""), "Copy Answer"));
+      if (rec.target && String(rec.target) !== String(rec.answer || "")) {
+        fields.appendChild(makeDnsCopyField("Target", String(rec.target), "Copy Target"));
+      }
+      row.appendChild(fields);
+      if (rec.note) {
+        row.appendChild(make("div", "muted small-inline", rec.note));
+      }
+      recordsList.appendChild(row);
+    });
+
+    clearNode(warningsList);
+    var warnings = plan.warnings || [];
+    if (warnings.length === 0) {
+      warningsList.classList.add("hidden");
+    } else {
+      warningsList.classList.remove("hidden");
+      warnings.forEach(function (w) {
+        warningsList.appendChild(make("div", "notice notice-warn", w));
+      });
+    }
+  }
+
+  function renderDnsVerify(result) {
+    var box = el("dns-verify-results");
+    var badge = el("dns-verify-badge");
+    var list = el("dns-verify-checks");
+    box.classList.remove("hidden");
+
+    if (result.ok) {
+      badge.className = "badge badge-ok";
+      badge.textContent = "PASS";
+    } else {
+      badge.className = "badge badge-error";
+      badge.textContent = "FAIL";
+    }
+
+    clearNode(list);
+    if (result.summary) {
+      var sumRow = make("div", "list-row");
+      sumRow.appendChild(make("span", "mono", result.summary));
+      list.appendChild(sumRow);
+    }
+    (result.checks || []).forEach(function (chk) {
+      var row = make("div", "list-row");
+      var left = make("div", "addon-meta");
+      var head = make("div", "addon-head");
+      head.appendChild(make("span", chk.ok ? "badge badge-ok" : "badge badge-error", chk.ok ? "PASS" : "FAIL"));
+      head.appendChild(make("span", null, chk.name || "Check"));
+      left.appendChild(head);
+      if (chk.detail) {
+        left.appendChild(make("div", "addon-desc mono", chk.detail));
+      }
+      row.appendChild(left);
+      list.appendChild(row);
+    });
+  }
+
+  el("dns-plan-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var btn = el("dns-generate-btn");
+    btn.disabled = true;
+    var payload = {
+      custom_domain: el("dns-custom-domain").value.trim(),
+      java_endpoint: el("dns-java-endpoint").value.trim(),
+      bedrock_endpoint: el("dns-bedrock-endpoint").value.trim(),
+      provider: el("dns-provider").value || "name.com"
+    };
+    apiPost("/api/tunnel/dns-plan", payload).then(function (plan) {
+      state.lastDnsPlan = plan;
+      renderDnsPlan(plan);
+      showNotice("Generated free DNS records for " + (plan.custom_domain || "custom domain") + ".", "ok");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    }).finally(function () {
+      btn.disabled = false;
+    });
+  });
+
+  el("dns-verify-btn").addEventListener("click", function () {
+    var domain = el("dns-custom-domain").value.trim();
+    if (!domain) {
+      showNotice("Enter your custom domain (e.g. play.example.com) first.", "warn");
+      return;
+    }
+    var btn = el("dns-verify-btn");
+    btn.disabled = true;
+    var payload = { custom_domain: domain };
+    var last = state.lastDnsPlan;
+    if (last && String(last.custom_domain || "").toLowerCase() === domain.toLowerCase()) {
+      var up = last.upstream_resolution || {};
+      if (up.host) { payload.expected_java_host = up.host; }
+      if (up.port) { payload.expected_java_port = up.port; }
+      var recs = last.records || [];
+      recs.forEach(function (r) {
+        if (r.type === "CNAME" && r.fqdn) {
+          payload.bedrock_domain = r.fqdn;
+        }
+      });
+    }
+    apiPost("/api/tunnel/dns-verify", payload).then(function (res) {
+      renderDnsVerify(res);
+      showNotice(res.summary || "Live DNS check complete.", res.ok ? "ok" : "warn");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    }).finally(function () {
+      btn.disabled = false;
+    });
   });
 
   // Initial load + gentle poll

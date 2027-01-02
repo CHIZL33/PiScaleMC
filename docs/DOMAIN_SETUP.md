@@ -113,6 +113,42 @@ If your ISP uses **CGNAT**, you cannot port-forward at home, or you don't want t
 4. **Pros:** Zero router changes, works behind CGNAT, hides your home IP.  
    **Cons:** Adds slight relay latency compared to direct routing.
 
+#### Option 3A-Free: Custom Domain on Free `playit.gg` (No Premium Required)
+
+You can connect your own domain (**`play.example.com`**) to a **free** `playit.gg` tunnel using standard DNS records at Name.com, Cloudflare, or any registrar — no `playit.gg` Premium subscription needed.
+
+> **Critical RFC 2782 Warning (Unwrap `*.gl.joinmc.link` First!):**  
+> Never point your SRV record directly at a `*.gl.joinmc.link` wrapper hostname. RFC 2782 requires an SRV target to resolve to an **A/AAAA** record, never another SRV record. First unwrap it with:
+> ```bash
+> nslookup -type=SRV _minecraft._tcp.<your-tunnel>.gl.joinmc.link
+> ```
+> (or use `launcher/domain_dns.py` / the Desktop App's **Tunnel → Custom Domain** generator, which unwraps it automatically). Copy the real underlying target hostname (for example `12345.gl.at.ply.gg`) and allocated port.
+
+##### Name.com Copy-Paste Records (`example.com` / `play.example.com`)
+
+| Type | Host | Priority | Answer | TTL |
+|---|---|---:|---|---:|
+| **SRV** _(Java)_ | `_minecraft._tcp.play` | `0` | `5 <RESOLVED_PORT> <RESOLVED_HOST>` | `300` |
+| **CNAME** _(Bedrock, optional)_ | `bedrock` | — | `<BEDROCK_ALLOCATION_HOST>` | `300` |
+
+> **Name.com syntax & double-domain traps:**  
+> - Put Priority (`0`) in its **own** Priority field — do **NOT** include `0` inside the Answer box. Answer is strictly `<weight> <port> <target>`.  
+> - Enter Host as **`_minecraft._tcp.play`** (NOT `_minecraft._tcp.play.example.com`, or Name.com appends `.example.com` twice).  
+> - If you tested before creating the record, wait out any negative `NXDOMAIN` DNS cache before re-checking (keep TTL at `300`).
+
+##### Cloudflare Copy-Paste Records (DNS Only / Gray Cloud!)
+
+| Type | Name | Content / Fields | TTL | Proxy Status |
+|---|---|---|---|---|
+| **SRV** _(Java)_ | `_minecraft._tcp.play` | Service `_minecraft`, Proto `_tcp`, Priority `0`, Weight `5`, Port `<RESOLVED_PORT>`, Target `<RESOLVED_HOST>` | `300` | **DNS only (gray)** |
+| **CNAME** _(Bedrock, optional)_ | `bedrock` | `<BEDROCK_ALLOCATION_HOST>` | `300` | **DNS only (gray)** |
+
+##### Bedrock Separate Subdomain & Port Note (RFC 1034)
+- DNS forbids placing a **CNAME** and another record (like **SRV**) on the exact same hostname. That is why Bedrock uses **`bedrock.example.com`** instead of `play.example.com`.
+- Bedrock Edition ignores `_minecraft._tcp` SRV records, so Bedrock players enter **Address:** `bedrock.example.com` and **Port:** `<BEDROCK_PORT>` (e.g. `19132` or the allocated UDP port shown by `playit.gg`).
+- Java Edition players simply enter **`play.example.com`** (no port needed).
+- Free `playit.gg` tunnels may rotate host/port if recreated; keep TTL at `300` and re-verify with `nslookup -type=SRV _minecraft._tcp.play.example.com`.
+
 ### Option 3B: Tailscale + Cheap VPS running Velocity + Geyser (Pro / 50+ Player Setup)
 ```mermaid
 flowchart LR
@@ -155,7 +191,7 @@ Then in GitHub: **Repo → Settings → Pages → Custom domain** → enter `doc
 ## Quick Checklist Before Inviting Friends
 
 - [ ] `play.example.com` resolves to the intended IP (`nslookup play.example.com`) and is **DNS only (gray cloud)**.
-- [ ] Java Edition joins on `play.example.com` (`TCP 25565`).
-- [ ] Bedrock Edition joins on `play.example.com` port `19132` (`UDP 19132`).
+- [ ] Java Edition joins on `play.example.com` (`TCP 25565`, or via `_minecraft._tcp.play` SRV on free `playit.gg`).
+- [ ] Bedrock Edition joins on `play.example.com` port `19132` (direct DNS) — OR on **`bedrock.example.com` port `<BEDROCK_PORT>`** (free `playit.gg`, since Bedrock ignores SRV records).
 - [ ] `white-list` / `online-mode` configured appropriately in `server.properties` (and Floodgate enabled for Bedrock auth).
 - [ ] If using dynamic DNS, `ddclient` or cron updater ran successfully once.
