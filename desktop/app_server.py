@@ -48,6 +48,7 @@ import background_remote as bg  # noqa: E402
 import domain_dns as dd  # noqa: E402
 import hardware_protocol as hp  # noqa: E402
 import manage_server as ms  # noqa: E402
+import minekube_wake_bridge as mwb  # noqa: E402
 import public_share as ps  # noqa: E402
 from process_runner import (  # noqa: E402
     CONSOLE_RING_MAX,
@@ -600,10 +601,16 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
             if path == "/api/settings":
                 _, props = ms.read_properties(state.server_dir / "server.properties")
                 filtered = {k: props.get(k, "") for k in sorted(ALL_SETTINGS_KEYS)}
+                lock_path = mwb.default_maintenance_lock_path(state.server_dir)
+                maint_locked, maint_reason = mwb.read_maintenance_lock(lock_path)
                 self._send_json(HTTPStatus.OK, {
                     "properties": filtered,
                     "path": str(state.server_dir / "server.properties"),
                     "idle_shutoff_minutes": read_idle_shutoff_minutes(state.server_dir),
+                    "maintenance_lock": {
+                        "locked": maint_locked,
+                        "reason": maint_reason or mwb.DEFAULT_MAINTENANCE_MESSAGE,
+                    },
                 })
                 return
             if path == "/api/players":
@@ -887,6 +894,26 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                     "ok": True,
                     "idle_shutoff_minutes": minutes,
                     "remote_synced": remote_synced,
+                })
+                return
+
+            if path == "/api/settings/maintenance-lock":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                locked_raw = body.get("locked")
+                if not isinstance(locked_raw, bool):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "locked must be a boolean."})
+                    return
+                reason_raw = str(body.get("reason") or mwb.DEFAULT_MAINTENANCE_MESSAGE).strip()
+                lock_path = mwb.default_maintenance_lock_path(state.server_dir)
+                res = mwb.set_maintenance_lock(lock_path, locked_raw, reason=reason_raw)
+                self._send_json(HTTPStatus.OK, {
+                    "ok": True,
+                    "maintenance_lock": {
+                        "locked": bool(res["locked"]),
+                        "reason": str(res.get("reason") or mwb.DEFAULT_MAINTENANCE_MESSAGE),
+                    },
                 })
                 return
 

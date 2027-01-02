@@ -263,6 +263,27 @@
               </div>
             </div>
           </div>
+          <div class="panel" id="maintenance-lock-panel">
+            <div class="panel-header">
+              <span class="section-title">Maintenance Lock (Block Auto-Wake)</span>
+              <span id="maintenance-lock-badge" class="badge badge-subtle">Unlocked</span>
+            </div>
+            <div class="ps-step">
+              <div class="ps-step-head">
+                <div>
+                  <div class="ps-step-title">Prevent Friends From Waking Server</div>
+                  <div class="ps-step-sub">While locked, the wake bridge keeps PaperMC asleep and shows your message below to anyone trying to join. Takes effect instantly—no restart needed.</div>
+                </div>
+                <div class="row-actions">
+                  <button id="maintenance-lock-toggle-btn" class="btn btn-compact btn-primary" type="button">Lock Server</button>
+                </div>
+              </div>
+              <div class="row-actions">
+                <input id="maintenance-lock-reason" class="input" type="text" maxlength="200" placeholder="Server is under maintenance right now. Please try again later!" aria-label="Maintenance message">
+                <button id="maintenance-lock-save-reason-btn" class="btn btn-compact btn-secondary" type="button">Save Message</button>
+              </div>
+            </div>
+          </div>
           <div id="settings-container" class="stack-md"></div>
           <div id="settings-save-bar" class="save-bar hidden">
             <span id="settings-dirty-text" class="mono">0 unsaved changes</span>

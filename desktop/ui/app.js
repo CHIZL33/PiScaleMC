@@ -480,12 +480,38 @@
     }
   }
 
+  function renderMaintenanceLock(info) {
+    var badge = el("maintenance-lock-badge");
+    var btn = el("maintenance-lock-toggle-btn");
+    var input = el("maintenance-lock-reason");
+    if (!badge || !btn || !input) { return; }
+    var locked = Boolean(info && info.locked);
+    state.maintenanceLocked = locked;
+    if (info && typeof info.reason === "string" && info.reason.trim()) {
+      input.value = info.reason;
+    }
+    if (locked) {
+      badge.className = "badge badge-warn";
+      badge.textContent = "Locked";
+      btn.textContent = "Unlock Server";
+      btn.className = "btn btn-compact btn-secondary";
+    } else {
+      badge.className = "badge badge-subtle";
+      badge.textContent = "Unlocked";
+      btn.textContent = "Lock Server";
+      btn.className = "btn btn-compact btn-primary";
+    }
+  }
+
   function loadSettings() {
     return apiGet("/api/settings").then(function (data) {
       state.settingsLoaded = Object.assign({}, data.properties || {});
       state.settingsDraft = Object.assign({}, data.properties || {});
       if (data.idle_shutoff_minutes !== undefined) {
         renderAutoShutoff(data.idle_shutoff_minutes);
+      }
+      if (data.maintenance_lock !== undefined) {
+        renderMaintenanceLock(data.maintenance_lock);
       }
       renderSettings();
     }).catch(function (err) {
@@ -1717,6 +1743,39 @@
     }).finally(function () {
       btn.disabled = false;
     });
+  });
+
+  function updateMaintenanceLock(nextLocked) {
+    var toggleBtn = el("maintenance-lock-toggle-btn");
+    var saveBtn = el("maintenance-lock-save-reason-btn");
+    var reason = (el("maintenance-lock-reason").value || "").trim();
+    if (toggleBtn) { toggleBtn.disabled = true; }
+    if (saveBtn) { saveBtn.disabled = true; }
+    apiPost("/api/settings/maintenance-lock", {
+      locked: nextLocked,
+      reason: reason
+    }).then(function (data) {
+      renderMaintenanceLock(data.maintenance_lock);
+      showNotice(
+        data.maintenance_lock.locked
+          ? "Maintenance lock ON — server will not auto-wake."
+          : "Maintenance lock OFF — players can auto-wake the server.",
+        "ok"
+      );
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    }).finally(function () {
+      if (toggleBtn) { toggleBtn.disabled = false; }
+      if (saveBtn) { saveBtn.disabled = false; }
+    });
+  }
+
+  el("maintenance-lock-toggle-btn").addEventListener("click", function () {
+    updateMaintenanceLock(!Boolean(state.maintenanceLocked));
+  });
+
+  el("maintenance-lock-save-reason-btn").addEventListener("click", function () {
+    updateMaintenanceLock(Boolean(state.maintenanceLocked));
   });
 
   el("settings-save").addEventListener("click", function () {
