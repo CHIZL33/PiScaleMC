@@ -11,7 +11,6 @@ from __future__ import annotations
 import collections
 import json
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -335,9 +334,9 @@ class ProcessManager:
                 f"server.jar (or fabric-server-launch.jar) not found in {self.server_dir}. "
                 "Place server.jar there or run setup first."
             )
-        java_bin = shutil.which("java")
+        java_bin = ms.find_java_binary(self.server_dir)
         if not java_bin:
-            raise RuntimeError("Java 21 not found in PATH.")
+            raise RuntimeError("Java 21 not found (checked .jre21, JAVA_HOME, standard installs, and PATH).")
         hw = ms.get_hardware_info(self.server_dir)
         recommended = hw["recommended_heap"] if hw["recommended_heap"] != "unknown" else "2G"
         heap = _compute_eco_heap(recommended) if eco_mode else recommended

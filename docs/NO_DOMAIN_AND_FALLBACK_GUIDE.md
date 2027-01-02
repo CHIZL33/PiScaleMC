@@ -28,7 +28,7 @@ flowchart TD
   - **Server Address:** your `playit.gg` host, LAN IP, Tailscale IP, or `bedrock.example.com`
   - **Port:** the assigned UDP port (default `19132` for LAN/Tailscale/port-forward)
 - **Can you host the server *on* an iPhone?** Not practically — iOS aggressively suspends background processes and restricts JIT/RAM. Keep the server on a PC, old laptop, or Pi at home and use your iPhone as the **PiScaleMC Phone Remote** controller instead.
-- **Console players (Switch / Xbox / PlayStation):** Use a BedrockConnect DNS helper on the console if it hides the "Add Server" button.
+- **Console players (Switch / Xbox / PlayStation):** Use a BedrockConnect DNS helper on the console if it hides the "Add Server" button — or see [BEDROCK_SIMPLE_JOIN_RESEARCH.md](BEDROCK_SIMPLE_JOIN_RESEARCH.md) for 1-tap Friends-tab joining (`MCXboxBroadcast`, alt Microsoft account required) and the $0 Oracle Always Free ARM VM blueprint.
 
 ## 3. Can't Run `playit.gg`? (Blocked Network, Mobile Host, or Outage)
 

@@ -150,6 +150,20 @@ class TestManageServer(unittest.TestCase):
         self.assertEqual(win_info["tunnels"][0]["port"], 25565)
         self.assertEqual(win_info["tunnels"][1]["port"], 19132)
 
+    def test_find_java_binary_prefers_portable_jre21(self) -> None:
+        import platform as _platform
+        from unittest import mock
+
+        exe_name = "java.exe" if _platform.system() == "Windows" else "java"
+        with tempfile.TemporaryDirectory() as tmp:
+            sdir = Path(tmp)
+            jre_bin = sdir / ".jre21" / "bin" / exe_name
+            jre_bin.parent.mkdir(parents=True, exist_ok=True)
+            jre_bin.write_bytes(b"fake-java")
+            with mock.patch.object(ms.shutil, "which", return_value="/usr/bin/java-path"):
+                found = ms.find_java_binary(sdir)
+            self.assertEqual(found, str(jre_bin))
+
 
 if __name__ == "__main__":
     unittest.main()

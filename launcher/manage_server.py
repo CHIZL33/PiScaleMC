@@ -486,9 +486,46 @@ def detect_total_ram_mb() -> int:
     return 0
 
 
-def detect_java_version() -> Tuple[Optional[str], Optional[int]]:
-    """Return (first_version_line, major_version) for java in PATH, or (None, None)."""
-    java_bin = shutil.which("java")
+def find_java_binary(server_dir: Optional[Path] = None) -> Optional[str]:
+    """Locate a Java 21+ binary, preferring portable `.jre21` bundles over PATH."""
+    exe_name = "java.exe" if platform.system() == "Windows" else "java"
+    candidates: List[Path] = []
+
+    if server_dir is not None:
+        candidates.append(server_dir / ".jre21" / "bin" / exe_name)
+    candidates.append(REPO_ROOT / "local-server" / ".jre21" / "bin" / exe_name)
+
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home:
+        candidates.append(Path(java_home) / "bin" / exe_name)
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+
+    if platform.system() == "Windows":
+        for root_env in ("ProgramFiles", "ProgramW6432"):
+            pf = os.environ.get(root_env)
+            if not pf:
+                continue
+            pf_path = Path(pf)
+            for vendor_glob in (
+                "Eclipse Adoptium/jre-21*",
+                "Eclipse Adoptium/jdk-21*",
+                "Microsoft/jdk-21*",
+                "Java/jdk-21*",
+            ):
+                for match in sorted(pf_path.glob(vendor_glob), reverse=True):
+                    bin_path = match / "bin" / exe_name
+                    if bin_path.is_file():
+                        return str(bin_path)
+
+    return shutil.which("java")
+
+
+def detect_java_version(server_dir: Optional[Path] = None) -> Tuple[Optional[str], Optional[int]]:
+    """Return (first_version_line, major_version) for discovered Java binary, or (None, None)."""
+    java_bin = find_java_binary(server_dir)
     if not java_bin:
         return None, None
     try:
@@ -505,7 +542,7 @@ def detect_java_version() -> Tuple[Optional[str], Optional[int]]:
 def get_hardware_info(server_dir: Optional[Path] = None) -> Dict[str, Any]:
     """Return structured hardware summary suitable for display or JSON tests."""
     ram_mb = detect_total_ram_mb()
-    java_line, java_major = detect_java_version()
+    java_line, java_major = detect_java_version(server_dir)
     return {
         "os": platform.system(),
         "release": platform.release(),
