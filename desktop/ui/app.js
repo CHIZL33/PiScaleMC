@@ -431,6 +431,13 @@
   }
 
   function renderPlayers(data) {
+    if (data.whitelist_enabled !== undefined) {
+      var wlOn = Boolean(data.whitelist_enabled);
+      el("wl-toggle-switch").checked = wlOn;
+      var wlBadge = el("wl-toggle-badge");
+      wlBadge.textContent = wlOn ? "ON" : "OFF";
+      wlBadge.className = wlOn ? "badge badge-ok" : "badge badge-subtle";
+    }
     var opsList = el("ops-list");
     clearNode(opsList);
     var ops = data.ops || [];
@@ -1505,6 +1512,24 @@
       showNotice("Updated ops.json.", "ok");
     }).catch(function (err) {
       showNotice(err.message, "error");
+    });
+  });
+
+  el("wl-toggle-switch").addEventListener("change", function () {
+    var wantOn = Boolean(el("wl-toggle-switch").checked);
+    el("wl-toggle-switch").disabled = true;
+    apiPost("/api/players/whitelist-toggle", { enabled: wantOn }).then(function (data) {
+      renderPlayers(data);
+      var msg = data.whitelist_enabled ? "Whitelist turned ON." : "Whitelist turned OFF.";
+      if (!data.live_applied) {
+        msg += " Restart server if running via Phone Remote.";
+      }
+      showNotice(msg, data.whitelist_enabled ? "ok" : "");
+    }).catch(function (err) {
+      el("wl-toggle-switch").checked = !wantOn;
+      showNotice(err.message, "error");
+    }).finally(function () {
+      el("wl-toggle-switch").disabled = false;
     });
   });
 

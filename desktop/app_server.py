@@ -457,7 +457,13 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
             if path == "/api/players":
                 ops = ms._load_json_list(state.server_dir / "ops.json")
                 wl = ms._load_json_list(state.server_dir / "whitelist.json")
-                self._send_json(HTTPStatus.OK, {"ops": ops, "whitelist": wl})
+                _, props = ms.read_properties(state.server_dir / "server.properties")
+                wl_enabled = props.get("white-list", "false").strip().lower() == "true"
+                self._send_json(HTTPStatus.OK, {
+                    "ops": ops,
+                    "whitelist": wl,
+                    "whitelist_enabled": wl_enabled,
+                })
                 return
             if path == "/api/addons":
                 self._send_json(HTTPStatus.OK, am.list_addons(state.server_dir))
@@ -649,6 +655,31 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 props = ms.update_properties(state.server_dir / "server.properties", clean_updates)
                 filtered = {k: props.get(k, "") for k in sorted(ALL_SETTINGS_KEYS)}
                 self._send_json(HTTPStatus.OK, {"updated": clean_updates, "properties": filtered})
+                return
+
+            if path == "/api/players/whitelist-toggle":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                enabled = bool(body.get("enabled", False))
+                val = "true" if enabled else "false"
+                ms.update_properties(
+                    state.server_dir / "server.properties",
+                    {"white-list": val, "enforce-whitelist": val},
+                )
+                live_applied = False
+                if state.procs.status().get("mode") == "server":
+                    try:
+                        state.procs.send_command("whitelist on" if enabled else "whitelist off")
+                        live_applied = True
+                    except (ValueError, RuntimeError):
+                        live_applied = False
+                self._send_json(HTTPStatus.OK, {
+                    "whitelist_enabled": enabled,
+                    "live_applied": live_applied,
+                    "ops": ms._load_json_list(state.server_dir / "ops.json"),
+                    "whitelist": ms._load_json_list(state.server_dir / "whitelist.json"),
+                })
                 return
 
             if path in (

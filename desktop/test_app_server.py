@@ -268,6 +268,28 @@ class TestDesktopAppServer(unittest.TestCase):
         self.assertEqual(s4, 200)
         self.assertEqual(len(json.loads(b4)["whitelist"]), 0)
 
+        s_tog_on, _, b_tog_on = _http_request(
+            f"{self.base_url}/api/players/whitelist-toggle",
+            method="POST",
+            headers=headers,
+            body={"enabled": True},
+        )
+        self.assertEqual(s_tog_on, 200)
+        self.assertTrue(json.loads(b_tog_on)["whitelist_enabled"])
+
+        s_get_p, _, b_get_p = _http_request(f"{self.base_url}/api/players")
+        self.assertEqual(s_get_p, 200)
+        self.assertTrue(json.loads(b_get_p)["whitelist_enabled"])
+
+        s_tog_off, _, b_tog_off = _http_request(
+            f"{self.base_url}/api/players/whitelist-toggle",
+            method="POST",
+            headers=headers,
+            body={"enabled": False},
+        )
+        self.assertEqual(s_tog_off, 200)
+        self.assertFalse(json.loads(b_tog_off)["whitelist_enabled"])
+
     def test_hardware_probe_and_guides_and_tunnel(self) -> None:
         s_probe, _, b_probe = _http_request(
             f"{self.base_url}/api/hardware/probe",
