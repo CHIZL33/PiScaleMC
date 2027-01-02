@@ -9,7 +9,9 @@ wake handoff, and auto-idle-hibernate live in one tested place.
 from __future__ import annotations
 
 import collections
+import ctypes
 import json
+import os
 import re
 import subprocess
 import sys
@@ -112,6 +114,34 @@ def _read_players_online(telemetry_path: Path) -> Optional[int]:
     return None
 
 
+def _is_pid_alive(pid: Optional[int]) -> bool:
+    if pid is None or pid <= 0:
+        return False
+    if sys.platform == "win32":
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            return False
+        try:
+            exit_code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
 def _resolve_server_jar(server_dir: Path) -> Optional[Path]:
     for candidate in ("server.jar", "fabric-server-launch.jar"):
         p = server_dir / candidate
@@ -133,6 +163,7 @@ class ProcessManager:
     ) -> None:
         self.server_dir = server_dir
         self.telemetry_path = telemetry_path or (server_dir / "plugins" / "PiScaleMC" / "telemetry.json")
+        self._pid_file = server_dir / "plugins" / "PiScaleMC" / "server-process.pid"
         self.bedrock_port = bedrock_port
         self._idle_poll_interval_sec = max(0.05, float(idle_poll_interval_sec))
         self._lock = threading.Lock()
@@ -232,6 +263,41 @@ class ProcessManager:
             "empty_for_sec": int(self._empty_for_sec),
         }
 
+    def _read_external_pid_locked(self) -> Optional[int]:
+        if not self._pid_file.is_file():
+            return None
+        try:
+            raw = self._pid_file.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            return None
+        if not raw.isdigit():
+            return None
+        pid = int(raw)
+        if self._proc is not None and pid == self._proc.pid:
+            return None
+        if _is_pid_alive(pid):
+            return pid
+        try:
+            self._pid_file.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+
+    def _clear_pid_file_locked(self, expected_pid: Optional[int] = None) -> None:
+        if not self._pid_file.is_file():
+            return
+        if expected_pid is not None:
+            try:
+                raw = self._pid_file.read_text(encoding="utf-8", errors="replace").strip()
+                if raw.isdigit() and int(raw) != int(expected_pid):
+                    return
+            except OSError:
+                return
+        try:
+            self._pid_file.unlink(missing_ok=True)
+        except OSError:
+            pass
+
     def _refresh_locked(self) -> bool:
         """Poll child process; return True if a sleep-proxy wake handoff should start the server."""
         should_wake = False
@@ -239,9 +305,11 @@ class ProcessManager:
             rc = self._proc.poll()
             if rc is not None:
                 prev_mode = self._mode
+                prev_pid = self._proc.pid
                 wake_flag = self._wake_pending
                 self._exit_code = int(rc)
                 self.console.append(f"[process] {prev_mode} exited with code {rc}", stream="system")
+                self._clear_pid_file_locked(expected_pid=prev_pid)
                 self._proc = None
                 self._mode = "idle"
                 self._eco_mode = False
@@ -298,6 +366,11 @@ class ProcessManager:
         self._refresh_locked()
         if self._proc is not None:
             raise RuntimeError(f"Already running ({self._mode}, pid={self._proc.pid}). Stop it first.")
+        ext_pid = self._read_external_pid_locked()
+        if ext_pid is not None:
+            raise RuntimeError(
+                f"Another PiScaleMC process (pid={ext_pid}) is already running in this server directory. Stop it first."
+            )
         popen_kwargs: Dict[str, Any] = {
             "cwd": str(cwd),
             "stdin": subprocess.PIPE,
@@ -314,6 +387,11 @@ class ProcessManager:
         proc = subprocess.Popen(cmd, **popen_kwargs)
         self._proc = proc
         self._mode = mode
+        try:
+            self._pid_file.parent.mkdir(parents=True, exist_ok=True)
+            self._pid_file.write_text(f"{proc.pid}\n", encoding="utf-8")
+        except OSError:
+            pass
         self._eco_mode = eco_mode if mode == "server" else False
         self._started_at = time.monotonic()
         self._exit_code = None

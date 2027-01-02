@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.request
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -214,6 +215,41 @@ def default_backup_runner(server_dir: Path) -> Tuple[bool, str]:
     return True, f"Created {output_archive.name}"
 
 
+def _call_phone_remote(
+    server_dir: Path,
+    method: str,
+    endpoint: str,
+    payload: Optional[Dict[str, Any]] = None,
+    timeout: float = 2.0,
+) -> Optional[Dict[str, Any]]:
+    """Proxy status/power calls to the local Phone Remote daemon if running."""
+    rem = bg.get_remote_status(server_dir)
+    if not rem.get("running") or not rem.get("pin"):
+        return None
+    port = int(rem.get("port", bg.DEFAULT_REMOTE_PORT))
+    url = f"http://127.0.0.1:{port}{endpoint}"
+    headers = {"X-PiScale-PIN": str(rem["pin"])}
+    data: Optional[bytes] = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            loaded = json.loads(resp.read().decode("utf-8"))
+            return loaded if isinstance(loaded, dict) else None
+    except urllib.error.HTTPError as exc:
+        try:
+            body = json.loads(exc.read().decode("utf-8", errors="replace"))
+            if isinstance(body, dict) and "error" in body:
+                raise RuntimeError(str(body["error"])) from exc
+        except (ValueError, json.JSONDecodeError):
+            pass
+        return None
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError):
+        return None
+
+
 class AppState:
     def __init__(
         self,
@@ -278,6 +314,20 @@ class AppState:
             self._last_protocol = proto
         return self._last_protocol
 
+    def get_process_status(self) -> Dict[str, Any]:
+        local = self.procs.status()
+        if local.get("running"):
+            return local
+        try:
+            remote_data = _call_phone_remote(self.server_dir, "GET", "/api/status", timeout=1.5)
+        except RuntimeError:
+            remote_data = None
+        if isinstance(remote_data, dict) and isinstance(remote_data.get("process"), dict):
+            proc = dict(remote_data["process"])
+            proc["managed_by"] = "phone-remote"
+            return proc
+        return local
+
     def get_overview(self) -> Dict[str, Any]:
         hw = self.get_cached_hardware_info(refresh=False)
         proto = self.get_hardware_summary(probe=False)
@@ -288,7 +338,7 @@ class AppState:
             "server_dir": str(self.server_dir),
             "jar_exists": (self.server_dir / "server.jar").is_file() or (self.server_dir / "fabric-server-launch.jar").is_file(),
             "eula_accepted": self._is_eula_accepted(),
-            "process": self.procs.status(),
+            "process": self.get_process_status(),
             "telemetry": read_telemetry(telemetry_path),
             "hardware": hw,
             "protocol": proto,
@@ -443,7 +493,7 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, {
                     "lines": lines,
                     "last_seq": last_seq,
-                    "process": state.procs.status(),
+                    "process": state.get_process_status(),
                 })
                 return
             if path == "/api/settings":
@@ -587,6 +637,19 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/server/start":
                 self._drain_request_body()
+                if not state.procs.status().get("running"):
+                    try:
+                        remote_resp = _call_phone_remote(
+                            state.server_dir, "POST", "/api/power", {"action": "start"}, timeout=20.0
+                        )
+                    except RuntimeError as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                        return
+                    if isinstance(remote_resp, dict) and isinstance(remote_resp.get("process"), dict):
+                        proc = dict(remote_resp["process"])
+                        proc["managed_by"] = "phone-remote"
+                        self._send_json(HTTPStatus.OK, {"process": proc})
+                        return
                 try:
                     proc_info = state.procs.start_server()
                 except (FileNotFoundError, RuntimeError, OSError) as exc:
@@ -612,6 +675,19 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 else:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Bedrock UDP port."})
                     return
+                if not state.procs.status().get("running"):
+                    try:
+                        remote_resp = _call_phone_remote(
+                            state.server_dir, "POST", "/api/power", {"action": "sleep"}, timeout=20.0
+                        )
+                    except RuntimeError as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                        return
+                    if isinstance(remote_resp, dict) and isinstance(remote_resp.get("process"), dict):
+                        proc = dict(remote_resp["process"])
+                        proc["managed_by"] = "phone-remote"
+                        self._send_json(HTTPStatus.OK, {"process": proc})
+                        return
                 try:
                     proc_info = state.procs.start_sleep_proxy(port=port, bedrock_port=bedrock_port)
                 except (ValueError, FileNotFoundError, RuntimeError, OSError) as exc:
@@ -622,6 +698,19 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/server/stop":
                 self._drain_request_body()
+                if not state.procs.status().get("running"):
+                    try:
+                        remote_resp = _call_phone_remote(
+                            state.server_dir, "POST", "/api/power", {"action": "stop"}, timeout=20.0
+                        )
+                    except RuntimeError as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                        return
+                    if isinstance(remote_resp, dict) and isinstance(remote_resp.get("process"), dict):
+                        proc = dict(remote_resp["process"])
+                        proc["managed_by"] = "phone-remote"
+                        self._send_json(HTTPStatus.OK, {"process": proc})
+                        return
                 self._send_json(HTTPStatus.OK, {"process": state.procs.stop()})
                 return
 

@@ -498,6 +498,34 @@ class TestDesktopAppServer(unittest.TestCase):
         s_bad, _, _ = _http_request(f"{self.base_url}/api/addons/project?id=bad/id!")
         self.assertEqual(s_bad, 400)
 
+    def test_phone_remote_delegation_syncs_status_and_stop(self) -> None:
+        from unittest import mock
+
+        def _fake_remote(_dir: Path, method: str, endpoint: str, payload=None, timeout=2.0):
+            if method == "GET" and endpoint == "/api/status":
+                return {"process": {"running": True, "mode": "server", "pid": 43210}}
+            if method == "POST" and endpoint == "/api/power" and (payload or {}).get("action") == "stop":
+                return {"process": {"running": False, "mode": "idle", "pid": None}}
+            return None
+
+        with mock.patch.object(app_server, "_call_phone_remote", side_effect=_fake_remote) as m_rem:
+            s_ov, _, b_ov = _http_request(f"{self.base_url}/api/overview")
+            self.assertEqual(s_ov, 200)
+            proc = json.loads(b_ov)["process"]
+            self.assertTrue(proc["running"])
+            self.assertEqual(proc["pid"], 43210)
+            self.assertEqual(proc["managed_by"], "phone-remote")
+
+            s_stop, _, b_stop = _http_request(
+                f"{self.base_url}/api/server/stop",
+                method="POST",
+                headers={"X-PiScale-CSRF": self.csrf},
+                body={},
+            )
+            self.assertEqual(s_stop, 200)
+            self.assertFalse(json.loads(b_stop)["process"]["running"])
+            self.assertEqual(m_rem.call_count, 2)
+
     def test_tunnel_dns_plan_and_verify_endpoints(self) -> None:
         from unittest import mock
 
