@@ -133,6 +133,9 @@ hub:
   enabled: true
   world: "world_hub"
   survival-world: "world"
+  auto-create-island: true
+  spawn-on-join: "always"
+  protect-hub: true
   nether-portal-returns: true
   locations-file: "player-locations.json"
   rtp:

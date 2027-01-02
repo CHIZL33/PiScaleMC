@@ -12,8 +12,10 @@ import dev.piscalemc.essentials.TpaManager;
 import dev.piscalemc.governor.TpsGovernor;
 import dev.piscalemc.hub.HubCommands;
 import dev.piscalemc.hub.HubPortalListener;
+import dev.piscalemc.hub.HubProtectionListener;
 import dev.piscalemc.hub.LastLocationStore;
 import dev.piscalemc.hub.SafeRtpService;
+import dev.piscalemc.hub.StarterHubIsland;
 import dev.piscalemc.maintenance.IdleMaintenanceScheduler;
 import dev.piscalemc.scheduler.PlatformScheduler;
 import dev.piscalemc.telemetry.PiTelemetryCollector;
@@ -116,6 +118,7 @@ public final class PiScalePlugin extends JavaPlugin {
     private LastLocationStore lastLocationStore;
     private SafeRtpService rtpService;
     private HubPortalListener hubPortalListener;
+    private HubProtectionListener hubProtectionListener;
     private HomeStore homeStore;
     private TpaManager tpaManager;
     private EssentialsCommands essentialsCommands;
@@ -194,15 +197,38 @@ public final class PiScalePlugin extends JavaPlugin {
                 config.getInt("hub.rtp.cooldown-seconds", 60),
                 config.getInt("hub.rtp.max-attempts", 12)
         );
+        String serverName = config.getString("essentials.server-name", "play.example.com");
+        boolean hubRuntimeEnabled = this.hubEnabled && config.getBoolean("hub.enabled", true);
+        String hubWorldName = config.getString("hub.world", "world_hub");
+        boolean hubAutoCreate = config.getBoolean("hub.auto-create-island", true);
+        boolean hubProtect = config.getBoolean("hub.protect-hub", true);
+        String hubSpawnMode = config.getString("hub.spawn-on-join", "always");
         this.hubPortalListener = new HubPortalListener(
                 lastLocationStore,
                 rtpService,
                 getLogger(),
-                this.hubEnabled && config.getBoolean("hub.enabled", true),
-                config.getString("hub.world", "world_hub"),
+                hubRuntimeEnabled,
+                hubWorldName,
                 config.getString("hub.survival-world", "world"),
                 config.getBoolean("hub.nether-portal-returns", true)
         );
+        this.hubProtectionListener = new HubProtectionListener(
+                hubPortalListener,
+                hubRuntimeEnabled,
+                hubProtect,
+                hubWorldName,
+                hubSpawnMode
+        );
+        if (hubRuntimeEnabled) {
+            StarterHubIsland.ensureHubWorld(
+                    hubWorldName,
+                    serverName,
+                    getDataFolder().toPath(),
+                    hubAutoCreate,
+                    platformScheduler.isFolia(),
+                    getLogger()
+            );
+        }
 
         if (this.entityOptimizerEnabled) {
             getServer().getPluginManager().registerEvents(entityOptimizer, this);
@@ -216,6 +242,7 @@ public final class PiScalePlugin extends JavaPlugin {
         }
         if (this.hubEnabled) {
             getServer().getPluginManager().registerEvents(hubPortalListener, this);
+            getServer().getPluginManager().registerEvents(hubProtectionListener, this);
         } else {
             getLogger().info("Module 'hub' disabled by config.");
         }
@@ -237,7 +264,6 @@ public final class PiScalePlugin extends JavaPlugin {
         this.homeStore = new HomeStore(homesFile, config.getInt("essentials.max-homes", 3), getLogger());
         int loadedHomes = (this.essentialsEnabled && conflict == null) ? this.homeStore.load() : 0;
         this.tpaManager = new TpaManager(config.getInt("essentials.tpa-expire-seconds", 60));
-        String serverName = config.getString("essentials.server-name", "play.example.com");
         this.essentialsCommands = new EssentialsCommands(
                 homeStore,
                 tpaManager,
@@ -385,6 +411,14 @@ public final class PiScalePlugin extends JavaPlugin {
                     config.getString("hub.world", "world_hub"),
                     config.getString("hub.survival-world", "world"),
                     config.getBoolean("hub.nether-portal-returns", true)
+            );
+        }
+        if (hubProtectionListener != null) {
+            hubProtectionListener.updateSettings(
+                    config.getBoolean("hub.enabled", true),
+                    config.getBoolean("hub.protect-hub", true),
+                    config.getString("hub.world", "world_hub"),
+                    config.getString("hub.spawn-on-join", "always")
             );
         }
         if (homeStore != null) {
