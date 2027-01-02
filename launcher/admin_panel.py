@@ -1038,6 +1038,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    # Guard against pythonw.exe on Windows where stdout/stderr are None.
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
     args = build_parser().parse_args(argv)
     pin = args.pin if args.pin is not None else os.environ.get("PISCALEMC_ADMIN_PIN")
     if not pin and args.pin_file is not None:

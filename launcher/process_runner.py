@@ -348,10 +348,14 @@ class ProcessManager:
             "-XX:+ParallelRefProcEnabled",
             "-XX:MaxGCPauseMillis=200",
             "-XX:+DisableExplicitGC",
+        ]
+        if sys.platform == "win32":
+            cmd.append("-Djavax.net.ssl.trustStoreType=Windows-ROOT")
+        cmd.extend([
             "-jar",
             jar.name,
             "nogui",
-        ]
+        ])
         with self._lock:
             return self._spawn_locked(cmd, cwd=self.server_dir, mode="server", eco_mode=eco_mode)
 
