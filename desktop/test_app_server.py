@@ -810,6 +810,39 @@ class TestDesktopAppServer(unittest.TestCase):
         self.assertTrue(inv["bedrock_uri"].startswith("minecraft://?addExternalServer="))
         self.assertIn("TestBot", inv["copy_text"])
 
+    def test_minekube_install_endpoint_and_csrf(self) -> None:
+        from unittest import mock
+
+        s_nc, _, _ = _http_request(
+            f"{self.base_url}/api/tunnel/minekube/install",
+            method="POST",
+            body={},
+        )
+        self.assertEqual(s_nc, 403)
+
+        def _fake_install(sdir: Path, **kwargs: Any) -> Dict[str, Any]:
+            p = sdir / "plugins" / "connect-spigot.jar"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"jar")
+            return {
+                "ok": True,
+                "filename": "connect-spigot.jar",
+                "version": "0.16.4",
+                "disabled_plugins": ["Geyser-Spigot.jar"],
+            }
+
+        with mock.patch.object(app_server.ps, "install_minekube_connect", side_effect=_fake_install):
+            s_ok, _, b_ok = _http_request(
+                f"{self.base_url}/api/tunnel/minekube/install",
+                method="POST",
+                headers={"X-PiScale-CSRF": self.csrf},
+                body={"disable_local_geyser": True},
+            )
+        self.assertEqual(s_ok, 200)
+        data = json.loads(b_ok)
+        self.assertTrue(data["result"]["ok"])
+        self.assertTrue(data["public_share"]["minekube"]["installed"])
+
 
 if __name__ == "__main__":
     unittest.main()

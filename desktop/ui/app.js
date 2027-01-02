@@ -1049,10 +1049,42 @@
   function renderPublicShare(ps) {
     if (!ps) { return; }
     state.publicShare = ps;
+    var mk = ps.minekube || {};
     var playit = ps.playit || {};
     var geyser = ps.geyser || {};
     var mcxbox = ps.mcxbox || {};
     var audit = ps.security_audit || {};
+
+    var mkBadge = el("ps-mk-badge");
+    if (mk.connected && mk.public_address) {
+      mkBadge.className = "badge badge-ok";
+      mkBadge.textContent = "Connected";
+    } else if (mk.installed && mk.geyser_conflict) {
+      mkBadge.className = "badge badge-warn";
+      mkBadge.textContent = "Geyser Conflict";
+    } else if (mk.installed) {
+      mkBadge.className = "badge badge-warn";
+      mkBadge.textContent = "Installed (Restart Needed)";
+    } else {
+      mkBadge.className = "badge badge-subtle";
+      mkBadge.textContent = "Not Installed";
+    }
+
+    var mkAddrRow = el("ps-mk-addr-row");
+    state.minekubeOpenUrl = mk.claim_url || mk.dashboard_url || "";
+    if (mk.public_address) {
+      mkAddrRow.classList.remove("hidden");
+      el("ps-mk-addr").textContent = mk.public_address;
+      el("ps-mk-open-btn").textContent = mk.claim_url ? "Claim & Custom Domain" : "Open Dashboard";
+      if (!el("ps-inv-java").value.trim()) { el("ps-inv-java").value = mk.public_address; }
+      if (!el("ps-inv-bedrock").value.trim()) { el("ps-inv-bedrock").value = mk.public_address; }
+    } else if (mk.installed && mk.claim_url) {
+      mkAddrRow.classList.remove("hidden");
+      el("ps-mk-addr").textContent = "Claim link ready";
+      el("ps-mk-open-btn").textContent = "Claim Endpoint";
+    } else {
+      mkAddrRow.classList.add("hidden");
+    }
 
     var pBadge = el("ps-playit-badge");
     if (playit.running) {
@@ -1169,7 +1201,8 @@
       title: "1-Click Zero-Install Public Setup",
       summary: "Install playit.gg, add MCXboxBroadcast, protect Geyser, and share a 1-tap invite.",
       steps: [
-        { view: "tunnel", selector: "#ps-playit-start-btn", label: "Install & Start", title: "Start Hidden-IP Relay", desc: "Installs portable playit.gg and starts it silently so your home IP stays hidden." },
+        { view: "tunnel", selector: "#ps-mk-install-btn", label: "Minekube Connect", title: "1-Click Install Minekube Connect", desc: "Installs connect-spigot.jar so Java and Bedrock friends join on default ports with zero apps and hidden home IP." },
+        { view: "tunnel", selector: "#ps-playit-start-btn", label: "Install & Start", title: "Optional: playit.gg Relay", desc: "Alternative standalone relay if you prefer running Geyser locally." },
         { view: "tunnel", selector: "#ps-mcxbox-install-btn", label: "Friends Addon", title: "Install MCXboxBroadcast", desc: "Adds the official Geyser extension so console and mobile friends join from the Friends tab." },
         { view: "tunnel", selector: "#ps-geyser-apply-btn", label: "Protect Geyser", title: "Enable Warden NXS", desc: "Turns off STUN discovery and points Bedrock signaling at your playit UDP tunnel." },
         { view: "tunnel", selector: "#ps-harden-btn", label: "Harden 6/6", title: "Enforce Security Hardening", desc: "Locks online-mode, whitelist, hide-online-players, and disables RCON/query." },
@@ -1888,6 +1921,33 @@
   });
 
   // 1-Click Zero-Install Public Setup handlers
+  el("ps-mk-install-btn").addEventListener("click", function () {
+    var btn = el("ps-mk-install-btn");
+    btn.disabled = true;
+    showNotice("Downloading SHA-256 verified Minekube Connect (connect-spigot.jar)...", "");
+    apiPost("/api/tunnel/minekube/install", { disable_local_geyser: true }).then(function (data) {
+      renderPublicShare(data.public_share);
+      var res = data.result || {};
+      var extra = (res.disabled_plugins && res.disabled_plugins.length > 0)
+        ? " Disabled " + res.disabled_plugins.join(", ") + " to avoid conflicts."
+        : "";
+      showNotice("Installed connect-spigot.jar (" + (res.version || "latest") + ")." + extra + " Restart server to go live.", "ok");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    }).finally(function () {
+      btn.disabled = false;
+    });
+  });
+
+  el("ps-mk-copy-addr-btn").addEventListener("click", function () {
+    copyDnsValue(el("ps-mk-addr").textContent || "", el("ps-mk-copy-addr-btn"), "Copy", "Copied Minekube Connect address.");
+  });
+  el("ps-mk-open-btn").addEventListener("click", function () {
+    if (state.minekubeOpenUrl) {
+      window.open(state.minekubeOpenUrl, "_blank", "noopener,noreferrer");
+    }
+  });
+
   el("ps-playit-start-btn").addEventListener("click", function () {
     var btn = el("ps-playit-start-btn");
     btn.disabled = true;

@@ -211,6 +211,76 @@ class TestPublicShare(unittest.TestCase):
         self.assertIn("cool-server.gl.joinmc.link", st["tunnels"])
         self.assertIn("cool-bed.gl.at.ply.gg:37178", st["tunnels"])
 
+    def test_install_minekube_connect_sha256_and_disables_geyser(self) -> None:
+        jar_bytes = b"PK\x03\x04fake-connect-spigot"
+        good_sha256 = hashlib.sha256(jar_bytes).hexdigest()
+        release = {
+            "tag_name": "0.16.4",
+            "assets": [
+                {
+                    "name": "connect-spigot.jar",
+                    "browser_download_url": "https://example.com/connect-spigot.jar",
+                    "digest": f"sha256:{good_sha256}",
+                }
+            ],
+        }
+        plugins_dir = self.server_dir / "plugins"
+        plugins_dir.mkdir(parents=True, exist_ok=True)
+        (plugins_dir / "Geyser-Spigot.jar").write_bytes(b"geyser")
+        (plugins_dir / "floodgate-spigot.jar").write_bytes(b"floodgate")
+        (self.server_dir / "server.properties").write_text(
+            "online-mode=true\nenforce-secure-profile=true\n",
+            encoding="utf-8",
+        )
+
+        with (
+            mock.patch.object(ps, "_http_get_json", return_value=release),
+            mock.patch.object(ps, "_http_download_bytes", return_value=jar_bytes),
+        ):
+            res = ps.install_minekube_connect(
+                self.server_dir,
+                disable_local_geyser=True,
+                endpoint_name="my-cool-smp",
+            )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["version"], "0.16.4")
+        self.assertEqual(sorted(res["disabled_plugins"]), ["Geyser-Spigot.jar", "floodgate-spigot.jar"])
+        self.assertTrue((plugins_dir / "connect-spigot.jar").is_file())
+        self.assertTrue((plugins_dir / "Geyser-Spigot.jar.disabled").is_file())
+        self.assertTrue((plugins_dir / "floodgate-spigot.jar.disabled").is_file())
+        self.assertIn("enforce-secure-profile=false", (self.server_dir / "server.properties").read_text(encoding="utf-8"))
+        self.assertIn('name: "my-cool-smp"', (plugins_dir / "connect" / "config.yml").read_text(encoding="utf-8"))
+
+        # SHA-256 mismatch must fail closed
+        bad_dir = self.server_dir / "mk_bad"
+        with (
+            mock.patch.object(ps, "_http_get_json", return_value=release),
+            mock.patch.object(ps, "_http_download_bytes", return_value=b"TAMPERED"),
+        ):
+            with self.assertRaises(ValueError):
+                ps.install_minekube_connect(bad_dir)
+        self.assertFalse((bad_dir / "plugins" / "connect-spigot.jar").exists())
+
+    def test_read_minekube_status_parses_address_and_claim(self) -> None:
+        plugins_dir = self.server_dir / "plugins"
+        plugins_dir.mkdir(parents=True, exist_ok=True)
+        (plugins_dir / "connect-spigot.jar").write_bytes(b"jar")
+        (self.server_dir / "server.properties").write_text("enforce-secure-profile=false\n", encoding="utf-8")
+        log_path = self.server_dir / "logs" / "latest.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(
+            "[17:35:00 INFO]: [connect] Your public address: brave-wolf.play.minekube.net\n"
+            "[17:35:01 INFO]: [connect] Manage endpoint: https://connect.minekube.com/endpoints/brave-wolf\n",
+            encoding="utf-8",
+        )
+        st = ps.read_minekube_status(self.server_dir)
+        self.assertTrue(st["installed"])
+        self.assertTrue(st["connected"])
+        self.assertTrue(st["secure_profile_ok"])
+        self.assertFalse(st["geyser_conflict"])
+        self.assertEqual(st["public_address"], "brave-wolf.play.minekube.net")
+        self.assertEqual(st["claim_url"], "https://connect.minekube.com/endpoints/brave-wolf")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1116,6 +1116,30 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, result)
                 return
 
+            if path == "/api/tunnel/minekube/install":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                disable_geyser = bool(body.get("disable_local_geyser", True))
+                endpoint_name = str(body.get("endpoint_name", "")).strip()
+                try:
+                    installed = ps.install_minekube_connect(
+                        state.server_dir,
+                        disable_local_geyser=disable_geyser,
+                        endpoint_name=endpoint_name,
+                    )
+                except (ValueError, OSError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, {
+                    "result": installed,
+                    "public_share": ps.get_public_share_status(state.server_dir, state.playit.status()),
+                })
+                return
+
             if path == "/api/tunnel/playit/install":
                 self._drain_request_body()
                 try:

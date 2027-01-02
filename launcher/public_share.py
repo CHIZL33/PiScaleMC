@@ -44,6 +44,8 @@ import manage_server as ms  # noqa: E402
 USER_AGENT = "PiScaleMC/1.3.1"
 PLAYIT_RELEASE_API = "https://api.github.com/repos/playit-cloud/playit-agent/releases/latest"
 MCXBOX_MODRINTH_API = "https://api.modrinth.com/v2/project/mcxboxbroadcast/version"
+MINEKUBE_RELEASE_API = "https://api.github.com/repos/minekube/connect-java/releases/latest"
+MINEKUBE_DASHBOARD_URL = "https://connect.minekube.com/"
 WARDEN_PANEL_URL = "https://panel.warden.cloud/"
 MICROSOFT_LINK_URL = "https://www.microsoft.com/link"
 
@@ -51,6 +53,9 @@ CLAIM_URL_RE = re.compile(r"https://playit\.gg/claim/[A-Za-z0-9_-]+")
 TUNNEL_ADDR_RE = re.compile(
     r"\b([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:gl\.joinmc\.link|gl\.at\.ply\.gg|ply\.gg)(?::\d{1,5})?)\b"
 )
+MINEKUBE_ADDR_RE = re.compile(r"\b([a-z0-9][a-z0-9-]{1,62}\.play\.minekube\.net)\b", re.IGNORECASE)
+MINEKUBE_CLAIM_RE = re.compile(r"https://(?:app|connect)\.minekube\.com/[^\s\"'<>]+")
+ENDPOINT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$")
 WARDEN_URL_RE = re.compile(r"https://[A-Za-z0-9.-]+(?:/[^\s\"'<>]*)?")
 MS_CODE_RE = re.compile(r"(?:enter\s+the\s+code|code[:\s]+)\s*([A-Z0-9]{4,12}(?:-[A-Z0-9]{4,8})?)", re.IGNORECASE)
 HOSTNAME_RE = re.compile(
@@ -60,6 +65,7 @@ HOSTNAME_RE = re.compile(
 MAX_LOG_LINES = 200
 MAX_BINARY_BYTES = 80 * 1024 * 1024
 MAX_EXTENSION_BYTES = 40 * 1024 * 1024
+MAX_MINEKUBE_BYTES = 100 * 1024 * 1024
 PLAYIT_LOG_STOPWORDS = frozenset({"REQUIRED", "SUCCESS", "PENDING", "LOADING", "STARTED", "STOPPED", "INVALID"})
 
 
@@ -923,11 +929,150 @@ def build_friend_invite(
     }
 
 
+def install_minekube_connect(
+    server_dir: Path,
+    disable_local_geyser: bool = True,
+    endpoint_name: str = "",
+    api_url: str = MINEKUBE_RELEASE_API,
+    timeout: float = 120.0,
+) -> Dict[str, Any]:
+    """Install SHA-256 verified connect-spigot.jar and configure Paper cleanly."""
+    server_dir = Path(server_dir)
+    clean_ep = str(endpoint_name or "").strip().lower()
+    if clean_ep and not ENDPOINT_NAME_RE.match(clean_ep):
+        raise ValueError(
+            "endpoint_name must be 3-32 lowercase letters, digits, or hyphens (not starting/ending with '-')."
+        )
+
+    release = _http_get_json(api_url, timeout=min(timeout, 20.0))
+    if not isinstance(release, dict):
+        raise ValueError("Unexpected response from Minekube Connect GitHub release API.")
+    assets = release.get("assets") or []
+    asset: Optional[Dict[str, Any]] = None
+    for item in assets:
+        if isinstance(item, dict) and item.get("name") == "connect-spigot.jar":
+            asset = item
+            break
+    if asset is None or not str(asset.get("browser_download_url") or "").startswith("https://"):
+        raise ValueError("connect-spigot.jar asset not found in Minekube Connect release.")
+
+    tag = str(release.get("tag_name") or "latest")
+    url = str(asset["browser_download_url"])
+    digest_raw = str(asset.get("digest") or "").strip().lower()
+    expected_sha256 = digest_raw[7:] if digest_raw.startswith("sha256:") else ""
+
+    data = _http_download_bytes(url, max_bytes=MAX_MINEKUBE_BYTES, timeout=timeout)
+    actual_sha256 = hashlib.sha256(data).hexdigest().lower()
+    if expected_sha256 and actual_sha256 != expected_sha256:
+        raise ValueError(
+            f"SHA-256 mismatch for connect-spigot.jar: expected {expected_sha256[:16]}..., got {actual_sha256[:16]}..."
+        )
+
+    plugins_dir = server_dir / "plugins"
+    plugins_dir.mkdir(parents=True, exist_ok=True)
+    dest = plugins_dir / "connect-spigot.jar"
+    tmp_path = dest.with_suffix(".jar.tmp")
+    tmp_path.write_bytes(data)
+    tmp_path.replace(dest)
+
+    # Mandatory for 1.19+ players tunneling through Minekube Connect edge.
+    props_path = server_dir / "server.properties"
+    if props_path.is_file():
+        ms.update_properties(props_path, {"enforce-secure-profile": "false"})
+
+    disabled_plugins: List[str] = []
+    if disable_local_geyser:
+        for pattern in ("Geyser-*.jar", "floodgate-*.jar"):
+            for p in sorted(plugins_dir.glob(pattern)):
+                if not p.is_file():
+                    continue
+                target = p.with_name(p.name + ".disabled")
+                if target.exists():
+                    continue
+                p.rename(target)
+                disabled_plugins.append(p.name)
+
+    if clean_ep:
+        cfg_path = plugins_dir / "connect" / "config.yml"
+        if not cfg_path.is_file():
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            cfg_path.write_text(
+                "config:\n"
+                "  bind: 0.0.0.0:25565\n"
+                "  connect:\n"
+                "    enabled: true\n"
+                f'    name: "{clean_ep}"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+
+    return {
+        "ok": True,
+        "filename": "connect-spigot.jar",
+        "version": tag,
+        "sha256": actual_sha256,
+        "path": str(dest),
+        "size_bytes": len(data),
+        "disabled_plugins": disabled_plugins,
+        "restart_required": True,
+    }
+
+
+def read_minekube_status(server_dir: Path) -> Dict[str, Any]:
+    """Inspect Minekube Connect installation, conflicts, and latest.log address."""
+    server_dir = Path(server_dir)
+    plugins_dir = server_dir / "plugins"
+    jar_path = plugins_dir / "connect-spigot.jar"
+    geyser_conflict = bool(list(plugins_dir.glob("Geyser-*.jar"))) if plugins_dir.is_dir() else False
+
+    secure_profile_ok = False
+    props_path = server_dir / "server.properties"
+    if props_path.is_file():
+        _, props = ms.read_properties(props_path)
+        secure_profile_ok = props.get("enforce-secure-profile", "true").strip().lower() == "false"
+
+    public_address: Optional[str] = None
+    claim_url: Optional[str] = None
+    connected = False
+
+    log_path = server_dir / "logs" / "latest.log"
+    if log_path.is_file():
+        try:
+            lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
+        except OSError:
+            lines = []
+        for line in lines:
+            m_addr = MINEKUBE_ADDR_RE.search(line)
+            if m_addr:
+                public_address = m_addr.group(1).lower()
+            m_claim = MINEKUBE_CLAIM_RE.search(line)
+            if m_claim:
+                claim_url = m_claim.group(0).rstrip(".,);]")
+            low = line.lower()
+            if "[connect]" in low and (
+                "your public address" in low
+                or "connected to" in low
+                or "endpoint name" in low
+            ):
+                connected = True
+
+    return {
+        "installed": jar_path.is_file(),
+        "jar_path": str(jar_path) if jar_path.is_file() else None,
+        "geyser_conflict": geyser_conflict,
+        "secure_profile_ok": secure_profile_ok,
+        "public_address": public_address,
+        "claim_url": claim_url,
+        "dashboard_url": MINEKUBE_DASHBOARD_URL,
+        "connected": connected or bool(public_address),
+    }
+
+
 def get_public_share_status(
     server_dir: Path,
     playit_status: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Aggregate playit, Geyser NXS, MCXboxBroadcast, and 6/6 security status."""
+    """Aggregate Minekube Connect, playit, Geyser NXS, MCXboxBroadcast, and security status."""
     server_dir = Path(server_dir)
     if playit_status is None:
         bin_path = find_playit_binary(server_dir)
@@ -946,6 +1091,7 @@ def get_public_share_status(
         playit_info = dict(playit_status)
 
     return {
+        "minekube": read_minekube_status(server_dir),
         "playit": playit_info,
         "geyser": read_geyser_nxs_status(server_dir),
         "mcxbox": read_mcxbox_status(server_dir),
