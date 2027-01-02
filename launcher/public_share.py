@@ -31,6 +31,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlparse
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional, Tuple
 from urllib.parse import quote
@@ -1068,11 +1069,164 @@ def read_minekube_status(server_dir: Path) -> Dict[str, Any]:
     }
 
 
+PISCALE_CONNECT_OFFICIAL_URL = "https://connect.piscale.net"
+PISCALE_CONNECT_STATES = frozenset({"CONNECTED", "AUTH_ERROR", "CONNECTING", "OFFLINE"})
+
+
+def _validate_relay_url(relay_url: str) -> str:
+    """Require https:// for remote relays; permit http:// only on loopback for tests."""
+    raw = str(relay_url or "").strip().rstrip("/")
+    parsed = urlparse(raw)
+    if parsed.scheme == "https" and parsed.netloc:
+        return raw
+    if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1"):
+        return raw
+    raise ValueError("relay_url must use https:// (http:// is allowed only for localhost testing).")
+
+
+def configure_piscale_connect(
+    server_dir: Path,
+    endpoint_name: str,
+    relay_url: str = PISCALE_CONNECT_OFFICIAL_URL,
+    bearer_token: str = "",
+    enforcement: str = "warn",
+    disable_local_geyser: bool = True,
+) -> Dict[str, Any]:
+    """Write non-secret config.yml and optional token.json for PiScale Connect.
+
+    Never writes secrets to config.yml and never returns plaintext tokens.
+    """
+    server_dir = Path(server_dir)
+    clean_ep = str(endpoint_name or "").strip().lower()
+    if not ENDPOINT_NAME_RE.match(clean_ep):
+        raise ValueError(
+            "endpoint_name must be 3-32 lowercase letters, digits, or hyphens (not starting/ending with '-')."
+        )
+    clean_relay = _validate_relay_url(relay_url)
+    clean_enforcement = str(enforcement or "warn").strip().lower()
+    if clean_enforcement not in ("warn", "require"):
+        raise ValueError("enforcement must be 'warn' or 'require'.")
+
+    plugins_dir = server_dir / "plugins"
+    data_dir = plugins_dir / "PiScaleConnect"
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    cfg_path = data_dir / "config.yml"
+    jwks_url = f"{clean_relay}/.well-known/piscale-connect/keys.json"
+    cfg_text = (
+        f'endpoint: "{clean_ep}"\n'
+        f'relay-url: "{clean_relay}"\n'
+        "bedrock-identity:\n"
+        f'  enforcement: "{clean_enforcement}"\n'
+        f'  jwks-url: "{jwks_url}"\n'
+    )
+    tmp_cfg = cfg_path.with_suffix(".yml.tmp")
+    tmp_cfg.write_text(cfg_text, encoding="utf-8", newline="\n")
+    tmp_cfg.replace(cfg_path)
+
+    token_saved = False
+    clean_tok = str(bearer_token or "").strip()
+    if clean_tok:
+        tok_path = data_dir / "token.json"
+        tmp_tok = tok_path.with_suffix(".json.tmp")
+        tmp_tok.write_text(json.dumps({"token": clean_tok}, indent=2) + "\n", encoding="utf-8", newline="\n")
+        tmp_tok.replace(tok_path)
+        token_saved = True
+
+    props_path = server_dir / "server.properties"
+    if props_path.is_file():
+        ms.update_properties(props_path, {"enforce-secure-profile": "false"})
+
+    disabled_plugins: List[str] = []
+    if disable_local_geyser and plugins_dir.is_dir():
+        for pattern in ("Geyser-*.jar", "floodgate-*.jar"):
+            for p in sorted(plugins_dir.glob(pattern)):
+                if not p.is_file():
+                    continue
+                target = p.with_name(p.name + ".disabled")
+                if target.exists():
+                    continue
+                p.rename(target)
+                disabled_plugins.append(p.name)
+
+    return {
+        "ok": True,
+        "endpoint": clean_ep,
+        "relay_url": clean_relay,
+        "config_path": str(cfg_path),
+        "token_saved": token_saved,
+        "disabled_plugins": disabled_plugins,
+        "restart_required": True,
+    }
+
+
+def read_piscale_connect_status(server_dir: Path) -> Dict[str, Any]:
+    """Read honest PiScale Connect status from plugins/PiScaleConnect/status.json.
+
+    Never reads or returns bearer token contents.
+    """
+    server_dir = Path(server_dir)
+    plugins_dir = server_dir / "plugins"
+    data_dir = plugins_dir / "PiScaleConnect"
+    jar_path = plugins_dir / "PiScaleConnect.jar"
+    token_path = data_dir / "token.json"
+    status_path = data_dir / "status.json"
+    geyser_conflict = bool(list(plugins_dir.glob("Geyser-*.jar"))) if plugins_dir.is_dir() else False
+
+    secure_profile_ok = False
+    props_path = server_dir / "server.properties"
+    if props_path.is_file():
+        _, props = ms.read_properties(props_path)
+        secure_profile_ok = props.get("enforce-secure-profile", "true").strip().lower() == "false"
+
+    state = "OFFLINE"
+    endpoint = ""
+    public_address: Optional[str] = None
+    custom_domains: List[str] = []
+    last_error = ""
+    active_sessions = 0
+    if status_path.is_file():
+        try:
+            raw = json.loads(status_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raw = {}
+        if isinstance(raw, dict):
+            cand_state = str(raw.get("state") or "OFFLINE").strip().upper()
+            state = cand_state if cand_state in PISCALE_CONNECT_STATES else "OFFLINE"
+            endpoint = str(raw.get("endpoint") or "").strip()
+            addr = str(raw.get("public_address") or "").strip()
+            public_address = addr or None
+            if isinstance(raw.get("custom_domains"), list):
+                custom_domains = [str(d) for d in raw["custom_domains"] if str(d).strip()]
+            last_error = str(raw.get("last_error") or "").strip()
+            try:
+                active_sessions = max(0, int(raw.get("active_sessions") or 0))
+            except (TypeError, ValueError):
+                active_sessions = 0
+
+    return {
+        "installed": jar_path.is_file(),
+        "jar_path": str(jar_path) if jar_path.is_file() else None,
+        "configured": (data_dir / "config.yml").is_file(),
+        "token_present": token_path.is_file(),
+        "state": state,
+        "connected": state == "CONNECTED",
+        "auth_error": state == "AUTH_ERROR",
+        "endpoint": endpoint or None,
+        "public_address": public_address,
+        "custom_domains": custom_domains,
+        "last_error": last_error or None,
+        "active_sessions": active_sessions,
+        "geyser_conflict": geyser_conflict,
+        "secure_profile_ok": secure_profile_ok,
+    }
+
+
 def get_public_share_status(
     server_dir: Path,
     playit_status: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Aggregate Minekube Connect, playit, Geyser NXS, MCXboxBroadcast, and security status."""
+    """Aggregate PiScale Connect, Minekube Connect, playit, Geyser NXS, MCXboxBroadcast, and security status."""
     server_dir = Path(server_dir)
     if playit_status is None:
         bin_path = find_playit_binary(server_dir)
@@ -1091,6 +1245,7 @@ def get_public_share_status(
         playit_info = dict(playit_status)
 
     return {
+        "piscale_connect": read_piscale_connect_status(server_dir),
         "minekube": read_minekube_status(server_dir),
         "playit": playit_info,
         "geyser": read_geyser_nxs_status(server_dir),

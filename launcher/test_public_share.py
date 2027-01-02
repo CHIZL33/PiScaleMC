@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import sys
 import tarfile
 import tempfile
@@ -280,6 +281,74 @@ class TestPublicShare(unittest.TestCase):
         self.assertFalse(st["geyser_conflict"])
         self.assertEqual(st["public_address"], "brave-wolf.play.minekube.net")
         self.assertEqual(st["claim_url"], "https://connect.minekube.com/endpoints/brave-wolf")
+
+    def test_configure_piscale_connect_separates_secrets_and_disables_geyser(self) -> None:
+        plugins_dir = self.server_dir / "plugins"
+        plugins_dir.mkdir(parents=True, exist_ok=True)
+        (plugins_dir / "Geyser-Spigot.jar").write_bytes(b"g")
+        (self.server_dir / "server.properties").write_text("enforce-secure-profile=true\n", encoding="utf-8")
+
+        with self.assertRaises(ValueError):
+            ps.configure_piscale_connect(self.server_dir, "bad", relay_url="http://evil.example.com")
+
+        res = ps.configure_piscale_connect(
+            self.server_dir,
+            "My-SMP",
+            relay_url="https://relay.example.com",
+            bearer_token="psc_tok_test_secret",
+            enforcement="require",
+            disable_local_geyser=True,
+        )
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["token_saved"])
+        self.assertNotIn("psc_tok_test_secret", json.dumps(res))
+        self.assertIn("Geyser-Spigot.jar", res["disabled_plugins"])
+        self.assertTrue((plugins_dir / "Geyser-Spigot.jar.disabled").is_file())
+
+        cfg_text = (plugins_dir / "PiScaleConnect" / "config.yml").read_text(encoding="utf-8")
+        self.assertIn('endpoint: "my-smp"', cfg_text)
+        self.assertIn('relay-url: "https://relay.example.com"', cfg_text)
+        self.assertIn('enforcement: "require"', cfg_text)
+        self.assertNotIn("psc_tok_test_secret", cfg_text)
+        self.assertIn(
+            "enforce-secure-profile=false",
+            (self.server_dir / "server.properties").read_text(encoding="utf-8"),
+        )
+
+    def test_read_piscale_connect_status_distinguishes_auth_error(self) -> None:
+        data_dir = self.server_dir / "plugins" / "PiScaleConnect"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (self.server_dir / "plugins" / "PiScaleConnect.jar").write_bytes(b"jar")
+        (data_dir / "config.yml").write_text('endpoint: "my-smp"\n', encoding="utf-8")
+        (data_dir / "token.json").write_text('{"token":"secret-value"}', encoding="utf-8")
+        (data_dir / "status.json").write_text(
+            json.dumps({
+                "state": "AUTH_ERROR",
+                "endpoint": "my-smp",
+                "public_address": "my-smp.play.example.com",
+                "custom_domains": ["play.example.com"],
+                "last_error": "HTTP 401 token mismatch",
+                "active_sessions": 0,
+            }),
+            encoding="utf-8",
+        )
+        st = ps.read_piscale_connect_status(self.server_dir)
+        self.assertTrue(st["installed"])
+        self.assertTrue(st["token_present"])
+        self.assertFalse(st["connected"])
+        self.assertTrue(st["auth_error"])
+        self.assertEqual(st["state"], "AUTH_ERROR")
+        self.assertEqual(st["last_error"], "HTTP 401 token mismatch")
+        self.assertNotIn("secret-value", json.dumps(st))
+
+        (data_dir / "status.json").write_text(
+            json.dumps({"state": "CONNECTED", "endpoint": "my-smp", "active_sessions": 2}),
+            encoding="utf-8",
+        )
+        st2 = ps.read_piscale_connect_status(self.server_dir)
+        self.assertTrue(st2["connected"])
+        self.assertFalse(st2["auth_error"])
+        self.assertEqual(st2["active_sessions"], 2)
 
 
 if __name__ == "__main__":
