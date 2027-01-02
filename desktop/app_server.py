@@ -334,6 +334,8 @@ def _check_same_origin(headers: Any) -> bool:
 
 def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
     class DesktopRequestHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
@@ -350,7 +352,12 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Length", str(len(body)))
             self._send_security_headers()
             self.end_headers()
-            self.wfile.write(body)
+            try:
+                if body:
+                    self.wfile.write(body)
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                return
 
         def _send_json(self, status: int, payload: Dict[str, Any]) -> None:
             self._send_bytes(status, "application/json; charset=utf-8", json.dumps(payload).encode("utf-8"))
@@ -412,6 +419,12 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
             path = parsed.path
             if path == "/":
                 self._serve_index()
+                return
+            if path == "/favicon.ico":
+                self.send_response(HTTPStatus.NO_CONTENT)
+                self.send_header("Content-Length", "0")
+                self._send_security_headers()
+                self.end_headers()
                 return
             if path == "/app.css":
                 self._serve_static("app.css", "text/css; charset=utf-8")
@@ -884,6 +897,11 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
     return DesktopRequestHandler
 
 
+class _DesktopHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 64
+    allow_reuse_address = True
+
+
 def create_server(
     host: str = DEFAULT_HOST,
     port: int = DEFAULT_PORT,
@@ -901,7 +919,7 @@ def create_server(
         backup_runner=backup_runner,
         probe_runner=probe_runner,
     )
-    httpd = ThreadingHTTPServer((host, port), make_handler(state))
+    httpd = _DesktopHTTPServer((host, port), make_handler(state))
     state.set_bound_port(int(httpd.server_address[1]))
     return httpd, state
 
