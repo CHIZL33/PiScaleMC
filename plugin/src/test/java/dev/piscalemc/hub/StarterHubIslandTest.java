@@ -82,4 +82,21 @@ class StarterHubIslandTest {
         assertTrue(joined.contains("/hub"));
         assertTrue(joined.contains("/tutorial"));
     }
+
+    @Test
+    void hubNpcManagerParsesTagsAndProfessionsSafely() {
+        assertEquals("wild", HubNpcManager.findNpcId(List.of("other", "piscalemc_hub_npc:wild")));
+        assertEquals(null, HubNpcManager.findNpcId(List.of("unrelated")));
+        assertEquals("CARTOGRAPHER", HubNpcManager.normalizeProfessionKey("cartographer"));
+        assertEquals("TOOLSMITH", HubNpcManager.normalizeProfessionKey("smith"));
+        assertEquals("LIBRARIAN", HubNpcManager.normalizeProfessionKey("UNKNOWN"));
+    }
+
+    @Test
+    void resolveWorldGameModeProtectsHubAndRestoresSurvival() {
+        assertEquals(org.bukkit.GameMode.ADVENTURE, HubProtectionListener.resolveWorldGameMode(true, false, true));
+        assertEquals(org.bukkit.GameMode.SURVIVAL, HubProtectionListener.resolveWorldGameMode(true, false, false));
+        assertEquals(null, HubProtectionListener.resolveWorldGameMode(true, true, true));
+        assertEquals(null, HubProtectionListener.resolveWorldGameMode(false, false, true));
+    }
 }

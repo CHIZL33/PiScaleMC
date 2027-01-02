@@ -1,6 +1,7 @@
 package dev.piscalemc.hub;
 
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -8,19 +9,29 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockFadeEvent;
+import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.event.hanging.HangingBreakByEntityEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 
 import java.util.Locale;
 
 /**
- * Protects the starter hub island, rescues players who jump off into the void,
- * optionally spawns joining players on the hub island, and triggers the
- * welcome/onboarding tutorial.
+ * Protects the starter hub island like an official lobby server: Adventure mode
+ * inside the hub (auto-restoring Survival when leaving to play), full block /
+ * fire / explosion / leaf-decay / item-drop protection, void rescue, and
+ * welcome/onboarding tutorial on join.
  *
  * <p>All teleports use Folia-safe {@link Player#teleportAsync(Location)}.</p>
  */
@@ -96,6 +107,20 @@ public final class HubProtectionListener implements Listener {
     }
 
     /**
+     * Pure static helper choosing the safe GameMode when entering or leaving the hub.
+     */
+    public static GameMode resolveWorldGameMode(
+            boolean protectHub,
+            boolean isAdmin,
+            boolean enteringHub
+    ) {
+        if (!protectHub || isAdmin) {
+            return null;
+        }
+        return enteringHub ? GameMode.ADVENTURE : GameMode.SURVIVAL;
+    }
+
+    /**
      * Computes a safe void-rescue altitude clamped at least 25 blocks below the
      * hub world's spawn Y so lower-altitude downloaded maps never loop players.
      */
@@ -124,16 +149,18 @@ public final class HubProtectionListener implements Listener {
         return hubEnabled && world != null && world.getName().equalsIgnoreCase(hubWorldName);
     }
 
+    private static boolean isHubAdmin(Player player) {
+        return player.hasPermission("piscalemc.admin") || player.isOp();
+    }
+
     private static Location safeSpawnLocation(World hubWorld) {
         Location spawn = hubWorld.getSpawnLocation().clone();
-        // Center on the spawn block if level.dat stored integer coords
         if (spawn.getX() == Math.floor(spawn.getX())) {
             spawn.setX(spawn.getX() + 0.5);
         }
         if (spawn.getZ() == Math.floor(spawn.getZ())) {
             spawn.setZ(spawn.getZ() + 0.5);
         }
-        // Lift slightly if the spawn block itself is solid
         int bx = spawn.getBlockX();
         int bz = spawn.getBlockZ();
         int by = spawn.getBlockY();
@@ -145,6 +172,13 @@ public final class HubProtectionListener implements Listener {
             }
         }
         return spawn;
+    }
+
+    private void applyHubGameMode(Player player, boolean enteringHub) {
+        GameMode target = resolveWorldGameMode(protectHub, isHubAdmin(player), enteringHub);
+        if (target != null && player.getGameMode() != target) {
+            player.setGameMode(target);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -160,6 +194,7 @@ public final class HubProtectionListener implements Listener {
             hubPortalListener.saveIfSurvival(player);
             Location spawn = safeSpawnLocation(hubWorld);
             player.setFallDistance(0.0f);
+            applyHubGameMode(player, true);
             player.teleportAsync(spawn).whenComplete((ok, err) -> {
                 if (Boolean.TRUE.equals(ok) && err == null) {
                     HubTutorial.sendJoinWelcome(player, serverName, isFirstJoin, tutorialEnabled);
@@ -167,8 +202,26 @@ public final class HubProtectionListener implements Listener {
             });
             return;
         }
+        if (isInHub(player.getWorld())) {
+            applyHubGameMode(player, true);
+        }
         if (tutorialEnabled) {
             HubTutorial.sendJoinWelcome(player, serverName, isFirstJoin, true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        if (!hubEnabled || !protectHub) {
+            return;
+        }
+        Player player = event.getPlayer();
+        boolean nowInHub = isInHub(player.getWorld());
+        boolean wasInHub = event.getFrom().getName().equalsIgnoreCase(hubWorldName);
+        if (nowInHub) {
+            applyHubGameMode(player, true);
+        } else if (wasInHub) {
+            applyHubGameMode(player, false);
         }
     }
 
@@ -216,7 +269,7 @@ public final class HubProtectionListener implements Listener {
         if (!protectHub || !isInHub(event.getBlock().getWorld())) {
             return;
         }
-        if (!event.getPlayer().hasPermission("piscalemc.admin") && !event.getPlayer().isOp()) {
+        if (!isHubAdmin(event.getPlayer())) {
             event.setCancelled(true);
         }
     }
@@ -226,7 +279,34 @@ public final class HubProtectionListener implements Listener {
         if (!protectHub || !isInHub(event.getBlock().getWorld())) {
             return;
         }
-        if (!event.getPlayer().hasPermission("piscalemc.admin") && !event.getPlayer().isOp()) {
+        if (!isHubAdmin(event.getPlayer())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPlayerInteract(PlayerInteractEvent event) {
+        if (!protectHub || !isInHub(event.getPlayer().getWorld())) {
+            return;
+        }
+        if (event.getClickedBlock() != null && !isHubAdmin(event.getPlayer())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onHangingBreak(HangingBreakByEntityEvent event) {
+        if (!protectHub || !isInHub(event.getEntity().getWorld())) {
+            return;
+        }
+        if (!(event.getRemover() instanceof Player player) || !isHubAdmin(player)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDropItem(PlayerDropItemEvent event) {
+        if (protectHub && isInHub(event.getPlayer().getWorld()) && !isHubAdmin(event.getPlayer())) {
             event.setCancelled(true);
         }
     }
@@ -235,6 +315,41 @@ public final class HubProtectionListener implements Listener {
     public void onEntityExplode(EntityExplodeEvent event) {
         if (protectHub && isInHub(event.getLocation().getWorld())) {
             event.blockList().clear();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockBurn(BlockBurnEvent event) {
+        if (protectHub && isInHub(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockIgnite(BlockIgniteEvent event) {
+        if (protectHub && isInHub(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockFade(BlockFadeEvent event) {
+        if (protectHub && isInHub(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockSpread(BlockSpreadEvent event) {
+        if (protectHub && isInHub(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onLeavesDecay(LeavesDecayEvent event) {
+        if (protectHub && isInHub(event.getBlock().getWorld())) {
+            event.setCancelled(true);
         }
     }
 }

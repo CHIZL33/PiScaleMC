@@ -11,6 +11,7 @@ import dev.piscalemc.essentials.ServerPolishListener;
 import dev.piscalemc.essentials.TpaManager;
 import dev.piscalemc.governor.TpsGovernor;
 import dev.piscalemc.hub.HubCommands;
+import dev.piscalemc.hub.HubNpcManager;
 import dev.piscalemc.hub.HubPortalListener;
 import dev.piscalemc.hub.HubProtectionListener;
 import dev.piscalemc.hub.LastLocationStore;
@@ -120,6 +121,7 @@ public final class PiScalePlugin extends JavaPlugin {
     private SafeRtpService rtpService;
     private HubPortalListener hubPortalListener;
     private HubProtectionListener hubProtectionListener;
+    private HubNpcManager hubNpcManager;
     private HubCommands hubCommands;
     private HomeStore homeStore;
     private TpaManager tpaManager;
@@ -227,13 +229,31 @@ public final class PiScalePlugin extends JavaPlugin {
                 hubVoidRescueY
         );
         if (hubRuntimeEnabled) {
-            StarterHubIsland.ensureHubWorld(
+            org.bukkit.World hubWorld = StarterHubIsland.ensureHubWorld(
                     hubWorldName,
                     serverName,
                     getDataFolder().toPath(),
                     hubAutoCreate,
                     platformScheduler.isFolia(),
                     getLogger()
+            );
+            if (hubWorld != null && !platformScheduler.isFolia() && config.getBoolean("hub.spawn-override.enabled", false)) {
+                double sx = config.getDouble("hub.spawn-override.x", 0.5);
+                double sy = config.getDouble("hub.spawn-override.y", 36.0);
+                double sz = config.getDouble("hub.spawn-override.z", 0.5);
+                float syaw = (float) config.getDouble("hub.spawn-override.yaw", 180.0);
+                float spitch = (float) config.getDouble("hub.spawn-override.pitch", 0.0);
+                hubWorld.setSpawnLocation(new org.bukkit.Location(hubWorld, sx, sy, sz, syaw, spitch));
+                getLogger().info("Applied hub.spawn-override at (" + sx + ", " + sy + ", " + sz + ").");
+            }
+        }
+        this.hubNpcManager = new HubNpcManager(getLogger());
+        if (hubRuntimeEnabled) {
+            this.hubNpcManager.loadAndSpawn(
+                    true,
+                    hubWorldName,
+                    config.getConfigurationSection("hub.npcs"),
+                    platformScheduler.isFolia()
             );
         }
 
@@ -250,6 +270,7 @@ public final class PiScalePlugin extends JavaPlugin {
         if (this.hubEnabled) {
             getServer().getPluginManager().registerEvents(hubPortalListener, this);
             getServer().getPluginManager().registerEvents(hubProtectionListener, this);
+            getServer().getPluginManager().registerEvents(hubNpcManager, this);
         } else {
             getLogger().info("Module 'hub' disabled by config.");
         }
@@ -434,6 +455,14 @@ public final class PiScalePlugin extends JavaPlugin {
         }
         if (hubCommands != null) {
             hubCommands.setServerName(serverName);
+        }
+        if (hubNpcManager != null) {
+            hubNpcManager.loadAndSpawn(
+                    config.getBoolean("hub.enabled", true),
+                    config.getString("hub.world", "world_hub"),
+                    config.getConfigurationSection("hub.npcs"),
+                    platformScheduler.isFolia()
+            );
         }
         if (homeStore != null) {
             homeStore.setMaxHomes(config.getInt("essentials.max-homes", 3));
