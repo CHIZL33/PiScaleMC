@@ -568,6 +568,42 @@ def default_server_dir() -> Path:
     return REPO_ROOT / "local-server"
 
 
+SECURITY_HARDENING_CHECKS: Tuple[Tuple[str, str, str], ...] = (
+    ("online-mode", "true", "Blocks cracked or spoofed player accounts."),
+    ("white-list", "true", "Blocks uninvited scanners and grief bots."),
+    ("enforce-whitelist", "true", "Kicks removed players immediately on whitelist reload."),
+    ("enable-rcon", "false", "Prevents exposing the remote admin console port."),
+    ("enable-query", "false", "Prevents full player and plugin fingerprinting via UDP query."),
+    ("hide-online-players", "true", "Hides online player names from public status pings."),
+)
+
+
+def audit_server_security(server_dir: Path) -> Dict[str, Any]:
+    """Audit 6 essential hardening settings in `server_dir/server.properties`."""
+    _, props = read_properties(server_dir / "server.properties")
+    checks: List[Dict[str, Any]] = []
+    score = 0
+    for key, expected, reason in SECURITY_HARDENING_CHECKS:
+        actual = props.get(key, "(unset)").strip().lower()
+        ok = actual == expected
+        if ok:
+            score += 1
+        checks.append({
+            "key": key,
+            "expected": expected,
+            "actual": props.get(key, "(unset)"),
+            "ok": ok,
+            "reason": reason,
+        })
+    max_score = len(SECURITY_HARDENING_CHECKS)
+    return {
+        "safe": score == max_score,
+        "score": score,
+        "max_score": max_score,
+        "checks": checks,
+    }
+
+
 def list_tutorials() -> List[Tuple[str, str]]:
     return [(k, v[0]) for k, v in TUTORIALS.items()]
 

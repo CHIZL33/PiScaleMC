@@ -62,7 +62,7 @@ Best only for **trusted small friend groups** when your ISP provides a non-CGNAT
 5. Keep **`white-list=true`** in `server.properties` and **`auth-type: floodgate`** in `plugins/Geyser-Spigot/config.yml`.
 
 > **Privacy Warning (Read Before Doing This!):**  
-> Putting your residential public IP into a **public DNS `A` record** exposes your home ISP connection to scanners, grief bots, and DDoS traffic. **Only share with trusted friends** — for public communities, use **Option B** or a relay instead.
+> Putting your residential public IP into a **public DNS `A` record** exposes your home ISP connection to scanners, grief bots, and DDoS traffic. **Only share with trusted friends** and follow the full 7-point checklist in [HOME_IP_SAFETY_GUIDE.md](HOME_IP_SAFETY_GUIDE.md) — for public communities, use **Option B** or a relay instead.
 
 ---
 

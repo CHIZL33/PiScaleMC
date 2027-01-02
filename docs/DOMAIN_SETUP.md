@@ -190,6 +190,7 @@ Then in GitHub: **Repo → Settings → Pages → Custom domain** → enter `doc
 
 ## Quick Checklist Before Inviting Friends
 
+- [ ] Port-forwarding from home? Read [HOME_IP_SAFETY_GUIDE.md](HOME_IP_SAFETY_GUIDE.md) first (honest DDoS/privacy limits, 7-point hardening checklist, and Tailscale zero-open-port alternative).
 - [ ] No domain, on a phone, or can't run `playit.gg`? See [NO_DOMAIN_AND_FALLBACK_GUIDE.md](NO_DOMAIN_AND_FALLBACK_GUIDE.md) for Tailscale, LAN/hotspot, DuckDNS, and Oracle Free VM fallbacks.
 - [ ] `play.example.com` resolves to the intended IP (`nslookup play.example.com`) and is **DNS only (gray cloud)**.
 - [ ] Java Edition joins on `play.example.com` (`TCP 25565`, or via `_minecraft._tcp.play` SRV on free `playit.gg`).

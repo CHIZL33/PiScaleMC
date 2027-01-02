@@ -164,6 +164,34 @@ class TestManageServer(unittest.TestCase):
                 found = ms.find_java_binary(sdir)
             self.assertEqual(found, str(jre_bin))
 
+    def test_audit_server_security(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sdir = Path(tmp)
+            prop_path = sdir / "server.properties"
+            prop_path.write_text(
+                "online-mode=true\nwhite-list=false\nenforce-whitelist=false\n"
+                "enable-rcon=true\nenable-query=true\nhide-online-players=false\n",
+                encoding="utf-8",
+            )
+            bad = ms.audit_server_security(sdir)
+            self.assertFalse(bad["safe"])
+            self.assertEqual(bad["score"], 1)
+            self.assertEqual(bad["max_score"], 6)
+            self.assertEqual(len(bad["checks"]), 6)
+
+            ms.update_properties(prop_path, {
+                "online-mode": "true",
+                "white-list": "true",
+                "enforce-whitelist": "true",
+                "enable-rcon": "false",
+                "enable-query": "false",
+                "hide-online-players": "true",
+            })
+            good = ms.audit_server_security(sdir)
+            self.assertTrue(good["safe"])
+            self.assertEqual(good["score"], 6)
+            self.assertEqual(good["max_score"], 6)
+
 
 if __name__ == "__main__":
     unittest.main()
