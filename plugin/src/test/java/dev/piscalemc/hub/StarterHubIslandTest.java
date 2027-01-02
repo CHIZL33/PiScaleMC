@@ -2,11 +2,22 @@ package dev.piscalemc.hub;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StarterHubIslandTest {
+
+    @Test
+    void shouldLoadHubWorldLoadsDownloadedMapsEvenWhenAutoCreateDisabled() {
+        assertTrue(StarterHubIsland.shouldLoadHubWorld(true, false, true, false));
+        assertTrue(StarterHubIsland.shouldLoadHubWorld(true, true, false, false));
+        assertFalse(StarterHubIsland.shouldLoadHubWorld(true, false, false, false));
+        assertFalse(StarterHubIsland.shouldLoadHubWorld(false, true, true, false));
+        assertFalse(StarterHubIsland.shouldLoadHubWorld(true, true, true, true));
+    }
 
     @Test
     void shouldBuildIslandRespectsAllGuards() {
@@ -44,11 +55,31 @@ class StarterHubIslandTest {
     }
 
     @Test
+    void computeVoidRescueYClampsSafelyBelowDownloadedMapSpawn() {
+        assertEquals(0.0, HubProtectionListener.computeVoidRescueY(0.0, 64.0));
+        assertEquals(39.0, HubProtectionListener.computeVoidRescueY(60.0, 64.0));
+        assertEquals(35.0, HubProtectionListener.computeVoidRescueY(35.0, 101.0));
+    }
+
+    @Test
     void shouldRescueFromVoidOnlyInsideProtectedHubWorld() {
-        assertTrue(HubProtectionListener.shouldRescueFromVoid(true, true, "world_hub", "world_hub", 59.0));
-        assertFalse(HubProtectionListener.shouldRescueFromVoid(true, true, "world_hub", "world_hub", 85.0));
-        assertFalse(HubProtectionListener.shouldRescueFromVoid(true, true, "world", "world_hub", 10.0));
-        assertFalse(HubProtectionListener.shouldRescueFromVoid(false, true, "world_hub", "world_hub", 10.0));
-        assertFalse(HubProtectionListener.shouldRescueFromVoid(true, false, "world_hub", "world_hub", 10.0));
+        assertTrue(HubProtectionListener.shouldRescueFromVoid(true, true, "world_hub", "world_hub", -5.0, 0.0));
+        assertFalse(HubProtectionListener.shouldRescueFromVoid(true, true, "world_hub", "world_hub", 58.0, 0.0));
+        assertFalse(HubProtectionListener.shouldRescueFromVoid(true, true, "world", "world_hub", -20.0, 0.0));
+        assertFalse(HubProtectionListener.shouldRescueFromVoid(false, true, "world_hub", "world_hub", -20.0, 0.0));
+        assertFalse(HubProtectionListener.shouldRescueFromVoid(true, false, "world_hub", "world_hub", -20.0, 0.0));
+    }
+
+    @Test
+    void buildTutorialLinesIncludesCoreCommandsAndServerName() {
+        List<String> lines = HubTutorial.buildTutorialLines("play.example.com");
+        assertTrue(lines.size() >= 5);
+        String joined = String.join("\n", lines);
+        assertTrue(joined.contains("play.example.com"));
+        assertTrue(joined.contains("/rtp"));
+        assertTrue(joined.contains("/sethome"));
+        assertTrue(joined.contains("/tpa"));
+        assertTrue(joined.contains("/hub"));
+        assertTrue(joined.contains("/tutorial"));
     }
 }

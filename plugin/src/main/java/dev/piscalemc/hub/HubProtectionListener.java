@@ -1,8 +1,5 @@
 package dev.piscalemc.hub;
 
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -21,14 +18,16 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import java.util.Locale;
 
 /**
- * Protects the floating starter hub island, rescues players who jump off into
- * the void, and optionally spawns joining players on the hub island.
+ * Protects the starter hub island, rescues players who jump off into the void,
+ * optionally spawns joining players on the hub island, and triggers the
+ * welcome/onboarding tutorial.
  *
  * <p>All teleports use Folia-safe {@link Player#teleportAsync(Location)}.</p>
  */
 public final class HubProtectionListener implements Listener {
 
-    public static final double VOID_RESCUE_Y = 60.0;
+    public static final double DEFAULT_VOID_RESCUE_Y = 0.0;
+    public static final double MIN_SPAWN_CLEARANCE = 25.0;
 
     private final HubPortalListener hubPortalListener;
 
@@ -36,23 +35,40 @@ public final class HubProtectionListener implements Listener {
     private volatile boolean protectHub;
     private volatile String hubWorldName;
     private volatile String spawnOnJoinMode;
+    private volatile String serverName;
+    private volatile boolean tutorialEnabled;
+    private volatile double configuredVoidRescueY;
 
     public HubProtectionListener(
             HubPortalListener hubPortalListener,
             boolean hubEnabled,
             boolean protectHub,
             String hubWorldName,
-            String spawnOnJoinMode
+            String spawnOnJoinMode,
+            String serverName,
+            boolean tutorialEnabled,
+            double configuredVoidRescueY
     ) {
         this.hubPortalListener = hubPortalListener;
-        updateSettings(hubEnabled, protectHub, hubWorldName, spawnOnJoinMode);
+        updateSettings(
+                hubEnabled,
+                protectHub,
+                hubWorldName,
+                spawnOnJoinMode,
+                serverName,
+                tutorialEnabled,
+                configuredVoidRescueY
+        );
     }
 
     public void updateSettings(
             boolean hubEnabled,
             boolean protectHub,
             String hubWorldName,
-            String spawnOnJoinMode
+            String spawnOnJoinMode,
+            String serverName,
+            boolean tutorialEnabled,
+            double configuredVoidRescueY
     ) {
         this.hubEnabled = hubEnabled;
         this.protectHub = protectHub;
@@ -60,6 +76,9 @@ public final class HubProtectionListener implements Listener {
         this.spawnOnJoinMode = (spawnOnJoinMode == null || spawnOnJoinMode.isBlank())
                 ? "always"
                 : spawnOnJoinMode.trim().toLowerCase(Locale.ROOT);
+        this.serverName = (serverName == null || serverName.isBlank()) ? "play.example.com" : serverName.trim();
+        this.tutorialEnabled = tutorialEnabled;
+        this.configuredVoidRescueY = configuredVoidRescueY;
     }
 
     /**
@@ -77,6 +96,14 @@ public final class HubProtectionListener implements Listener {
     }
 
     /**
+     * Computes a safe void-rescue altitude clamped at least 25 blocks below the
+     * hub world's spawn Y so lower-altitude downloaded maps never loop players.
+     */
+    public static double computeVoidRescueY(double configuredY, double spawnY) {
+        return Math.min(configuredY, spawnY - MIN_SPAWN_CLEARANCE);
+    }
+
+    /**
      * Pure static decision helper for rescuing players who fall off the floating island.
      */
     public static boolean shouldRescueFromVoid(
@@ -84,39 +111,65 @@ public final class HubProtectionListener implements Listener {
             boolean protectHub,
             String worldName,
             String hubWorldName,
-            double y
+            double y,
+            double rescueThresholdY
     ) {
         if (!hubEnabled || !protectHub || worldName == null || hubWorldName == null) {
             return false;
         }
-        return worldName.equalsIgnoreCase(hubWorldName) && y < VOID_RESCUE_Y;
+        return worldName.equalsIgnoreCase(hubWorldName) && y < rescueThresholdY;
     }
 
     private boolean isInHub(World world) {
         return hubEnabled && world != null && world.getName().equalsIgnoreCase(hubWorldName);
     }
 
+    private static Location safeSpawnLocation(World hubWorld) {
+        Location spawn = hubWorld.getSpawnLocation().clone();
+        // Center on the spawn block if level.dat stored integer coords
+        if (spawn.getX() == Math.floor(spawn.getX())) {
+            spawn.setX(spawn.getX() + 0.5);
+        }
+        if (spawn.getZ() == Math.floor(spawn.getZ())) {
+            spawn.setZ(spawn.getZ() + 0.5);
+        }
+        // Lift slightly if the spawn block itself is solid
+        int bx = spawn.getBlockX();
+        int bz = spawn.getBlockZ();
+        int by = spawn.getBlockY();
+        for (int i = 0; i < 16; i++) {
+            if (hubWorld.getBlockAt(bx, by + i, bz).getType().isAir()
+                    && hubWorld.getBlockAt(bx, by + i + 1, bz).getType().isAir()) {
+                spawn.setY(by + i);
+                break;
+            }
+        }
+        return spawn;
+    }
+
     @EventHandler(priority = EventPriority.HIGH)
     public void onPlayerJoin(PlayerJoinEvent event) {
-        if (!hubEnabled || !shouldSpawnInHub(spawnOnJoinMode, event.getPlayer().hasPlayedBefore())) {
-            return;
-        }
-        World hubWorld = Bukkit.getWorld(hubWorldName);
-        if (hubWorld == null) {
+        if (!hubEnabled) {
             return;
         }
         Player player = event.getPlayer();
-        hubPortalListener.saveIfSurvival(player);
-        Location spawn = hubWorld.getSpawnLocation();
-        player.setFallDistance(0.0f);
-        player.teleportAsync(spawn).whenComplete((ok, err) -> {
-            if (Boolean.TRUE.equals(ok) && err == null) {
-                player.sendMessage(
-                        Component.text("Welcome to the Starter Island! ", NamedTextColor.AQUA, TextDecoration.BOLD)
-                                .append(Component.text("Step into the Survival Portal ahead to play.", NamedTextColor.GREEN))
-                );
-            }
-        });
+        boolean isFirstJoin = !player.hasPlayedBefore();
+        World hubWorld = Bukkit.getWorld(hubWorldName);
+
+        if (hubWorld != null && shouldSpawnInHub(spawnOnJoinMode, player.hasPlayedBefore())) {
+            hubPortalListener.saveIfSurvival(player);
+            Location spawn = safeSpawnLocation(hubWorld);
+            player.setFallDistance(0.0f);
+            player.teleportAsync(spawn).whenComplete((ok, err) -> {
+                if (Boolean.TRUE.equals(ok) && err == null) {
+                    HubTutorial.sendJoinWelcome(player, serverName, isFirstJoin, tutorialEnabled);
+                }
+            });
+            return;
+        }
+        if (tutorialEnabled) {
+            HubTutorial.sendJoinWelcome(player, serverName, isFirstJoin, true);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -126,12 +179,16 @@ public final class HubProtectionListener implements Listener {
             return;
         }
         World world = to.getWorld();
-        if (!shouldRescueFromVoid(hubEnabled, protectHub, world != null ? world.getName() : null, hubWorldName, to.getY())) {
+        if (world == null) {
+            return;
+        }
+        double threshold = computeVoidRescueY(configuredVoidRescueY, world.getSpawnLocation().getY());
+        if (!shouldRescueFromVoid(hubEnabled, protectHub, world.getName(), hubWorldName, to.getY(), threshold)) {
             return;
         }
         Player player = event.getPlayer();
         player.setFallDistance(0.0f);
-        player.teleportAsync(world.getSpawnLocation());
+        player.teleportAsync(safeSpawnLocation(world));
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

@@ -136,6 +136,8 @@ hub:
   auto-create-island: true
   spawn-on-join: "always"
   protect-hub: true
+  tutorial-enabled: true
+  void-rescue-y: 0
   nether-portal-returns: true
   locations-file: "player-locations.json"
   rtp:

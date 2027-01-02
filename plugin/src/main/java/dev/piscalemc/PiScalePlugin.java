@@ -79,6 +79,7 @@ public final class PiScalePlugin extends JavaPlugin {
         java.util.ArrayList<String> cmds = new java.util.ArrayList<>();
         if (hubModuleEnabled) {
             cmds.add("hub");
+            cmds.add("tutorial");
             if (!yieldConflicts) {
                 cmds.add("back");
                 cmds.add("rtp");
@@ -119,6 +120,7 @@ public final class PiScalePlugin extends JavaPlugin {
     private SafeRtpService rtpService;
     private HubPortalListener hubPortalListener;
     private HubProtectionListener hubProtectionListener;
+    private HubCommands hubCommands;
     private HomeStore homeStore;
     private TpaManager tpaManager;
     private EssentialsCommands essentialsCommands;
@@ -203,6 +205,8 @@ public final class PiScalePlugin extends JavaPlugin {
         boolean hubAutoCreate = config.getBoolean("hub.auto-create-island", true);
         boolean hubProtect = config.getBoolean("hub.protect-hub", true);
         String hubSpawnMode = config.getString("hub.spawn-on-join", "always");
+        boolean hubTutorialEnabled = config.getBoolean("hub.tutorial-enabled", true);
+        double hubVoidRescueY = config.getDouble("hub.void-rescue-y", HubProtectionListener.DEFAULT_VOID_RESCUE_Y);
         this.hubPortalListener = new HubPortalListener(
                 lastLocationStore,
                 rtpService,
@@ -217,7 +221,10 @@ public final class PiScalePlugin extends JavaPlugin {
                 hubRuntimeEnabled,
                 hubProtect,
                 hubWorldName,
-                hubSpawnMode
+                hubSpawnMode,
+                serverName,
+                hubTutorialEnabled,
+                hubVoidRescueY
         );
         if (hubRuntimeEnabled) {
             StarterHubIsland.ensureHubWorld(
@@ -247,8 +254,8 @@ public final class PiScalePlugin extends JavaPlugin {
             getLogger().info("Module 'hub' disabled by config.");
         }
 
-        HubCommands hubCommands = new HubCommands(hubPortalListener, lastLocationStore, rtpService);
-        for (String hubCmdName : new String[]{"hub", "back", "rtp"}) {
+        this.hubCommands = new HubCommands(hubPortalListener, lastLocationStore, rtpService, serverName);
+        for (String hubCmdName : new String[]{"hub", "back", "rtp", "tutorial"}) {
             if (!registerCmds.contains(hubCmdName)) {
                 continue;
             }
@@ -413,13 +420,20 @@ public final class PiScalePlugin extends JavaPlugin {
                     config.getBoolean("hub.nether-portal-returns", true)
             );
         }
+        String serverName = config.getString("essentials.server-name", "play.example.com");
         if (hubProtectionListener != null) {
             hubProtectionListener.updateSettings(
                     config.getBoolean("hub.enabled", true),
                     config.getBoolean("hub.protect-hub", true),
                     config.getString("hub.world", "world_hub"),
-                    config.getString("hub.spawn-on-join", "always")
+                    config.getString("hub.spawn-on-join", "always"),
+                    serverName,
+                    config.getBoolean("hub.tutorial-enabled", true),
+                    config.getDouble("hub.void-rescue-y", HubProtectionListener.DEFAULT_VOID_RESCUE_Y)
             );
+        }
+        if (hubCommands != null) {
+            hubCommands.setServerName(serverName);
         }
         if (homeStore != null) {
             homeStore.setMaxHomes(config.getInt("essentials.max-homes", 3));
@@ -427,7 +441,6 @@ public final class PiScalePlugin extends JavaPlugin {
         if (tpaManager != null) {
             tpaManager.setExpireSeconds(config.getInt("essentials.tpa-expire-seconds", 60));
         }
-        String serverName = config.getString("essentials.server-name", "play.example.com");
         if (essentialsCommands != null) {
             essentialsCommands.updateSettings(serverName, config.getStringList("essentials.rules"));
         }

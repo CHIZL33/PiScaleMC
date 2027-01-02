@@ -19,15 +19,22 @@ public final class HubCommands implements CommandExecutor {
     private final HubPortalListener hubListener;
     private final LastLocationStore locationStore;
     private final SafeRtpService rtpService;
+    private volatile String serverName;
 
     public HubCommands(
             HubPortalListener hubListener,
             LastLocationStore locationStore,
-            SafeRtpService rtpService
+            SafeRtpService rtpService,
+            String serverName
     ) {
         this.hubListener = hubListener;
         this.locationStore = locationStore;
         this.rtpService = rtpService;
+        this.serverName = (serverName == null || serverName.isBlank()) ? "play.example.com" : serverName.trim();
+    }
+
+    public void setServerName(String serverName) {
+        this.serverName = (serverName == null || serverName.isBlank()) ? "play.example.com" : serverName.trim();
     }
 
     @Override
@@ -46,6 +53,7 @@ public final class HubCommands implements CommandExecutor {
             case "hub" -> handleHub(player);
             case "back" -> handleBack(player);
             case "rtp" -> handleRtp(player);
+            case "tutorial" -> HubTutorial.sendFullTutorial(player, serverName, true);
             default -> player.sendMessage("[PiScaleMC] Unknown hub command: " + cmd);
         }
         return true;
@@ -63,12 +71,19 @@ public final class HubCommands implements CommandExecutor {
             hubWorld = fallback;
         }
         hubListener.saveIfSurvival(player);
-        Location spawn = hubWorld.getSpawnLocation();
+        Location spawn = hubWorld.getSpawnLocation().clone();
+        if (spawn.getX() == Math.floor(spawn.getX())) {
+            spawn.setX(spawn.getX() + 0.5);
+        }
+        if (spawn.getZ() == Math.floor(spawn.getZ())) {
+            spawn.setZ(spawn.getZ() + 0.5);
+        }
         World finalWorld = hubWorld;
+        player.setFallDistance(0.0f);
         player.teleportAsync(spawn).whenComplete((ok, err) -> {
             if (Boolean.TRUE.equals(ok) && err == null) {
                 player.sendMessage("[PiScaleMC] Welcome to " + finalWorld.getName()
-                        + "! Step into the Nether portal or use /back to return.");
+                        + "! Step into the Nether portal, use /rtp, or /back to return.");
             }
         });
     }

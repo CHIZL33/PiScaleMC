@@ -34,6 +34,11 @@ commands:
     description: Safely teleport to a random location in the survival world.
     usage: /rtp
     permission: piscalemc.rtp
+  tutorial:
+    description: Display the interactive server starter guide and commands.
+    usage: /tutorial
+    aliases: [guide, howto]
+    permission: piscalemc.hub
   sethome:
     description: Save a named home at your current location.
     usage: /sethome [name]

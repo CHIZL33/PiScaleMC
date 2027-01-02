@@ -41,6 +41,20 @@ public final class StarterHubIsland {
     }
 
     /**
+     * Pure static guard deciding whether the hub world should be loaded/created on Paper.
+     * Loads existing downloaded hub worlds (with {@code level.dat}) even when procedural
+     * island auto-creation is disabled.
+     */
+    public static boolean shouldLoadHubWorld(
+            boolean hubEnabled,
+            boolean autoCreate,
+            boolean existingWorldHasLevelDat,
+            boolean isFolia
+    ) {
+        return hubEnabled && !isFolia && (autoCreate || existingWorldHasLevelDat);
+    }
+
+    /**
      * Pure static guard deciding whether the starter hub island should be constructed.
      */
     public static boolean shouldBuildIsland(
@@ -94,8 +108,10 @@ public final class StarterHubIsland {
         }
 
         World world = Bukkit.getWorld(worldName);
+        Path worldDir = Bukkit.getWorldContainer().toPath().resolve(worldName);
+        boolean hasExistingWorld = Files.isRegularFile(worldDir.resolve("level.dat"));
         if (world == null) {
-            if (!autoCreate) {
+            if (!shouldLoadHubWorld(true, autoCreate, hasExistingWorld, false)) {
                 return null;
             }
             world = new WorldCreator(worldName)
@@ -110,14 +126,14 @@ public final class StarterHubIsland {
         }
 
         configureHubWorld(world);
-        Location spawn = new Location(world, 0.5, BASE_Y + 1.0, 5.5, 180.0f, 0.0f);
-        world.setSpawnLocation(spawn);
 
         Path marker = dataFolder.resolve(MARKER_FILENAME);
         boolean markerExists = Files.isRegularFile(marker);
         boolean centerSolid = !world.getBlockAt(0, BASE_Y, 0).getType().isAir();
 
         if (shouldBuildIsland(true, autoCreate, false, markerExists, centerSolid)) {
+            Location spawn = new Location(world, 0.5, BASE_Y + 1.0, 5.5, 180.0f, 0.0f);
+            world.setSpawnLocation(spawn);
             String displayName = (serverName == null || serverName.isBlank()) ? "play.example.com" : serverName.trim();
             buildIsland(world, displayName);
             try {
@@ -127,6 +143,10 @@ public final class StarterHubIsland {
                 logger.warning("Built hub island, but failed to write marker file: " + e.getMessage());
             }
             logger.info("Built PiScaleMC Starter Hub Island in world '" + worldName + "' at (0, " + (BASE_Y + 1) + ", 5).");
+        } else {
+            Location nativeSpawn = world.getSpawnLocation();
+            logger.info("Loaded hub world '" + worldName + "' (spawn="
+                    + nativeSpawn.getBlockX() + ", " + nativeSpawn.getBlockY() + ", " + nativeSpawn.getBlockZ() + ").");
         }
         return world;
     }
@@ -139,6 +159,7 @@ public final class StarterHubIsland {
         world.setGameRule(GameRule.DO_FIRE_TICK, false);
         world.setGameRule(GameRule.FALL_DAMAGE, false);
         world.setGameRule(GameRule.DISABLE_RAIDS, true);
+        world.setGameRule(GameRule.RANDOM_TICK_SPEED, 0);
         world.setTime(6000L);
         world.setStorm(false);
         world.setThundering(false);
