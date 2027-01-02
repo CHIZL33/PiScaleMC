@@ -779,6 +779,87 @@ select:focus-visible {
   word-break: break-all;
 }
 
+/* 1-Click Zero-Install Public Setup */
+.ps-step {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ps-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ps-step-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ps-step-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.ps-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ps-form-row {
+  padding: 0;
+  border: none;
+}
+
+.ps-port-input {
+  width: 96px;
+  flex: 0 0 96px;
+}
+
+.ps-split-inputs {
+  display: flex;
+  gap: 8px;
+}
+
+.ps-split-inputs .input:last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.ps-invite-form {
+  padding: 4px 0 0;
+}
+
+.ps-invite-area {
+  width: 100%;
+  resize: vertical;
+  background: var(--bg-console);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.ps-uri-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ps-invite-actions {
+  margin-top: 4px;
+}
+
 /* Custom Domain Free DNS panel */
 .dns-form {
   display: flex;

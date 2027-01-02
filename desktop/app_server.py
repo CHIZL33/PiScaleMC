@@ -48,6 +48,7 @@ import background_remote as bg  # noqa: E402
 import domain_dns as dd  # noqa: E402
 import hardware_protocol as hp  # noqa: E402
 import manage_server as ms  # noqa: E402
+import public_share as ps  # noqa: E402
 from process_runner import (  # noqa: E402
     CONSOLE_RING_MAX,
     MAX_CMD_LENGTH,
@@ -327,6 +328,7 @@ class AppState:
         self.backup_lock = threading.Lock()
         self.probe_runner = probe_runner or hp.detect_and_select
         self.procs = ProcessManager(server_dir)
+        self.playit = ps.PlayitAgentManager(server_dir)
         self._last_protocol: Optional[Dict[str, Any]] = None
         self._cached_hw: Optional[Dict[str, Any]] = None
         self._cached_hw_at: float = 0.0
@@ -362,7 +364,7 @@ class AppState:
     def get_cached_tunnel_info(self, refresh: bool = False) -> Dict[str, Any]:
         now = time.monotonic()
         if refresh or self._cached_tunnel is None or (now - self._cached_tunnel_at) >= self.cache_ttl_seconds:
-            self._cached_tunnel = ms.get_playit_tunnel_info()
+            self._cached_tunnel = ms.get_playit_tunnel_info(server_dir=self.server_dir)
             self._cached_tunnel_at = now
         return self._cached_tunnel
 
@@ -683,6 +685,12 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                     },
                 ]
                 self._send_json(HTTPStatus.OK, info)
+                return
+            if path == "/api/tunnel/public-share":
+                self._send_json(
+                    HTTPStatus.OK,
+                    ps.get_public_share_status(state.server_dir, state.playit.status()),
+                )
                 return
             if path == "/api/guides":
                 guides = [{"key": k, "title": v[0], "body": v[1]} for k, v in ms.TUTORIALS.items()]
@@ -1108,6 +1116,124 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, result)
                 return
 
+            if path == "/api/tunnel/playit/install":
+                self._drain_request_body()
+                try:
+                    installed = ps.install_playit_agent(state.server_dir)
+                except (ValueError, OSError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+                    return
+                state.get_cached_tunnel_info(refresh=True)
+                self._send_json(HTTPStatus.OK, {
+                    "result": installed,
+                    "public_share": ps.get_public_share_status(state.server_dir, state.playit.status()),
+                })
+                return
+
+            if path == "/api/tunnel/playit/start":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                auto_install = bool(body.get("auto_install", True))
+                try:
+                    playit_status = state.playit.start(auto_install=auto_install)
+                except (FileNotFoundError, ValueError, OSError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                state.get_cached_tunnel_info(refresh=True)
+                self._send_json(HTTPStatus.OK, {
+                    "playit": playit_status,
+                    "public_share": ps.get_public_share_status(state.server_dir, playit_status),
+                })
+                return
+
+            if path == "/api/tunnel/playit/stop":
+                self._drain_request_body()
+                playit_status = state.playit.stop()
+                self._send_json(HTTPStatus.OK, {
+                    "playit": playit_status,
+                    "public_share": ps.get_public_share_status(state.server_dir, playit_status),
+                })
+                return
+
+            if path == "/api/tunnel/mcxbox/install":
+                self._drain_request_body()
+                try:
+                    installed = ps.install_mcxbox_broadcast(state.server_dir)
+                except (ValueError, OSError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, {
+                    "result": installed,
+                    "public_share": ps.get_public_share_status(state.server_dir, state.playit.status()),
+                })
+                return
+
+            if path == "/api/tunnel/geyser-nxs":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                endpoint = str(body.get("playit_udp_endpoint", "")).strip()
+                wr_raw = body.get("webrtc_port", 19133)
+                if isinstance(wr_raw, bool) or not str(wr_raw).strip().isdigit():
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid webrtc_port."})
+                    return
+                webrtc_port = int(str(wr_raw).strip())
+                try:
+                    geyser_res = ps.configure_geyser_hidden_ip(
+                        state.server_dir,
+                        playit_udp_endpoint=endpoint,
+                        webrtc_port=webrtc_port,
+                    )
+                except (FileNotFoundError, ValueError, OSError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                mcxbox_res: Optional[Dict[str, Any]] = None
+                try:
+                    mcxbox_res = ps.configure_mcxbox_remote(state.server_dir, endpoint)
+                except (ValueError, OSError):
+                    mcxbox_res = None
+                self._send_json(HTTPStatus.OK, {
+                    "result": geyser_res,
+                    "mcxbox_config": mcxbox_res,
+                    "public_share": ps.get_public_share_status(state.server_dir, state.playit.status()),
+                })
+                return
+
+            if path == "/api/tunnel/harden":
+                self._drain_request_body()
+                audit = ps.enforce_public_hardening(state.server_dir)
+                self._send_json(HTTPStatus.OK, {
+                    "security_audit": audit,
+                    "public_share": ps.get_public_share_status(state.server_dir, state.playit.status()),
+                })
+                return
+
+            if path == "/api/tunnel/invite":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                bp_raw = body.get("bedrock_port", 19132)
+                if isinstance(bp_raw, bool) or not str(bp_raw).strip().isdigit():
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid bedrock_port."})
+                    return
+                try:
+                    invite = ps.build_friend_invite(
+                        server_name=str(body.get("server_name", "Minecraft Server")),
+                        java_address=str(body.get("java_address", "")),
+                        bedrock_address=str(body.get("bedrock_address", "")),
+                        bedrock_port=int(str(bp_raw).strip()),
+                        xbox_gamertag=str(body.get("xbox_gamertag", "")),
+                    )
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, invite)
+                return
+
             if path == "/api/backups/run":
                 self._drain_request_body()
                 if not state.backup_lock.acquire(blocking=False):
@@ -1180,6 +1306,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        state.playit.stop(timeout=3.0)
         state.procs.shutdown(timeout=5.0)
         httpd.server_close()
     return 0

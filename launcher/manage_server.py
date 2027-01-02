@@ -615,10 +615,18 @@ def get_tutorial(key: str) -> Optional[Tuple[str, str]]:
 def get_playit_tunnel_info(
     system: Optional[str] = None,
     which_fn: Any = shutil.which,
+    server_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Detect OS and playit.gg binary, returning install instructions and 2-tunnel setup."""
     detected_os = system or platform.system()
-    playit_bin = which_fn("playit")
+    playit_bin: Optional[str] = None
+    if server_dir is not None:
+        bin_name = "playit.exe" if detected_os == "Windows" else "playit"
+        local_bin = Path(server_dir) / ".tools" / bin_name
+        if local_bin.is_file():
+            playit_bin = str(local_bin)
+    if not playit_bin:
+        playit_bin = which_fn("playit")
 
     if detected_os == "Linux":
         install_method = "Linux APT keyring"

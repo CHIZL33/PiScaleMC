@@ -730,6 +730,86 @@ class TestDesktopAppServer(unittest.TestCase):
         self.assertEqual(payload["lines"][0]["line"], "[17:04:47 INFO]: Done (28.817s)!")
         self.assertEqual(payload["process"]["pid"], 81960)
 
+    def test_public_share_endpoints_and_csrf(self) -> None:
+        headers = {"X-PiScale-CSRF": self.csrf}
+        cfg_path = self.server_dir / "plugins" / "Geyser-Spigot" / "config.yml"
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(
+            "bedrock:\n"
+            "  transport: nethernet\n"
+            "  webrtc-port: 0\n"
+            "  signaling:\n"
+            "    mode: builtin\n"
+            "    advertise-addresses: []\n"
+            "    stun-discovery: true\n"
+            "java:\n"
+            "  auth-type: floodgate\n",
+            encoding="utf-8",
+        )
+
+        # GET status
+        s_get, _, b_get = _http_request(f"{self.base_url}/api/tunnel/public-share")
+        self.assertEqual(s_get, 200)
+        ps_data = json.loads(b_get)
+        self.assertTrue(ps_data["geyser"]["ip_leak_risk"])
+
+        # CSRF enforced on POST
+        s_nc, _, _ = _http_request(
+            f"{self.base_url}/api/tunnel/harden",
+            method="POST",
+            body={},
+        )
+        self.assertEqual(s_nc, 403)
+
+        # Harden 6/6
+        s_h, _, b_h = _http_request(
+            f"{self.base_url}/api/tunnel/harden",
+            method="POST",
+            headers=headers,
+            body={},
+        )
+        self.assertEqual(s_h, 200)
+        self.assertEqual(json.loads(b_h)["security_audit"]["score"], 6)
+
+        # Configure Geyser NXS
+        s_g, _, b_g = _http_request(
+            f"{self.base_url}/api/tunnel/geyser-nxs",
+            method="POST",
+            headers=headers,
+            body={"playit_udp_endpoint": "203.0.113.10:37178", "webrtc_port": 19133},
+        )
+        self.assertEqual(s_g, 200)
+        g_after = json.loads(b_g)["public_share"]["geyser"]
+        self.assertEqual(g_after["signaling_mode"], "nxs")
+        self.assertFalse(g_after["ip_leak_risk"])
+
+        # Reject invalid endpoint
+        s_bad, _, _ = _http_request(
+            f"{self.base_url}/api/tunnel/geyser-nxs",
+            method="POST",
+            headers=headers,
+            body={"playit_udp_endpoint": "not-valid"},
+        )
+        self.assertEqual(s_bad, 400)
+
+        # Generate friend invite
+        s_inv, _, b_inv = _http_request(
+            f"{self.base_url}/api/tunnel/invite",
+            method="POST",
+            headers=headers,
+            body={
+                "server_name": "Test SMP",
+                "java_address": "play.example.com",
+                "bedrock_address": "play.example.com",
+                "bedrock_port": 19132,
+                "xbox_gamertag": "TestBot",
+            },
+        )
+        self.assertEqual(s_inv, 200)
+        inv = json.loads(b_inv)
+        self.assertTrue(inv["bedrock_uri"].startswith("minecraft://?addExternalServer="))
+        self.assertIn("TestBot", inv["copy_text"])
+
 
 if __name__ == "__main__":
     unittest.main()

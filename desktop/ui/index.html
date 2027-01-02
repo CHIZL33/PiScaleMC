@@ -538,6 +538,134 @@
 
         <!-- TUNNEL -->
         <section id="view-tunnel" class="view hidden">
+          <div class="panel" id="tunnel-public-setup-panel">
+            <div class="panel-header">
+              <span class="section-title">1-Click Zero-Install Public Setup</span>
+              <span id="ps-security-badge" class="badge badge-subtle">—</span>
+            </div>
+
+            <div class="ps-step">
+              <div class="ps-step-head">
+                <div>
+                  <div class="ps-step-title">1. Hidden-IP Relay (playit.gg)</div>
+                  <div class="ps-step-sub">Downloads portable agent and starts silently with no router port forwarding.</div>
+                </div>
+                <div class="row-actions">
+                  <span id="ps-playit-badge" class="badge badge-subtle">—</span>
+                  <button id="ps-playit-start-btn" class="btn btn-compact btn-primary" type="button">Install &amp; Start playit.gg</button>
+                  <button id="ps-playit-stop-btn" class="btn btn-compact btn-danger" type="button" disabled>Stop</button>
+                </div>
+              </div>
+              <div id="ps-claim-row" class="ps-callout hidden">
+                <span class="cmd-label">Claim Tunnel Link</span>
+                <div class="cmd-block">
+                  <code id="ps-claim-url" class="mono">—</code>
+                  <button id="ps-claim-copy-btn" class="btn btn-compact btn-secondary" type="button">Copy</button>
+                  <button id="ps-claim-open-btn" class="btn btn-compact btn-primary" type="button">Open</button>
+                </div>
+              </div>
+              <div id="ps-detected-tunnels" class="ps-callout hidden">
+                <span class="cmd-label">Detected Tunnel Addresses</span>
+                <div id="ps-detected-list" class="mono small-inline"></div>
+              </div>
+            </div>
+
+            <div class="ps-step">
+              <div class="ps-step-head">
+                <div>
+                  <div class="ps-step-title">2. Bedrock Friends-Tab Addon (MCXboxBroadcast)</div>
+                  <div class="ps-step-sub">Lets Xbox, Switch, PlayStation, and mobile friends join from the Friends tab.</div>
+                </div>
+                <div class="row-actions">
+                  <span id="ps-mcxbox-badge" class="badge badge-subtle">—</span>
+                  <button id="ps-mcxbox-install-btn" class="btn btn-compact btn-primary" type="button">Install MCXboxBroadcast</button>
+                </div>
+              </div>
+              <div id="ps-mcxbox-code-row" class="ps-callout hidden">
+                <span class="cmd-label">Microsoft Device Link Code (Use a spare alt Xbox account)</span>
+                <div class="cmd-block">
+                  <code id="ps-mcxbox-code" class="mono">—</code>
+                  <button id="ps-mcxbox-copy-btn" class="btn btn-compact btn-secondary" type="button">Copy Code</button>
+                  <button id="ps-mcxbox-open-btn" class="btn btn-compact btn-primary" type="button">Open Link</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ps-step">
+              <div class="ps-step-head">
+                <div>
+                  <div class="ps-step-title">3. Geyser Hidden-IP + Free Custom Domain (Warden NXS)</div>
+                  <div class="ps-step-sub">Disables STUN IP discovery and points Bedrock signaling at your playit UDP address.</div>
+                </div>
+                <span id="ps-geyser-badge" class="badge badge-subtle">—</span>
+              </div>
+              <form id="ps-geyser-form" class="inline-form inline-form-plain ps-form-row">
+                <input id="ps-udp-endpoint" class="input mono" type="text" placeholder="203.0.113.10:37178 (playit UDP host:port)" autocomplete="off">
+                <input id="ps-webrtc-port" class="input mono ps-port-input" type="number" min="1" max="65535" value="19133" aria-label="WebRTC UDP port">
+                <button id="ps-geyser-apply-btn" class="btn btn-primary" type="submit">Apply Hidden-IP Bedrock Config</button>
+              </form>
+              <div id="ps-warden-row" class="ps-callout hidden">
+                <span class="cmd-label">Warden Operator / Panel Link</span>
+                <div class="cmd-block">
+                  <code id="ps-warden-url" class="mono">—</code>
+                  <button id="ps-warden-copy-btn" class="btn btn-compact btn-secondary" type="button">Copy</button>
+                  <button id="ps-warden-open-btn" class="btn btn-compact btn-secondary" type="button">Open Panel</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ps-step">
+              <div class="ps-step-head">
+                <div>
+                  <div class="ps-step-title">4. Security Hardening &amp; 1-Tap Friend Invite</div>
+                  <div class="ps-step-sub">Enforces online-mode, whitelist, hide-online-players, and disables RCON/query.</div>
+                </div>
+                <button id="ps-harden-btn" class="btn btn-compact btn-primary" type="button">Enforce 6/6 Hardening</button>
+              </div>
+              <form id="ps-invite-form" class="dns-form ps-invite-form">
+                <div class="dns-grid">
+                  <label class="field-group">
+                    <span class="cmd-label">Server Name</span>
+                    <input id="ps-inv-name" class="input" type="text" placeholder="My Crossplay Server" autocomplete="off">
+                  </label>
+                  <label class="field-group">
+                    <span class="cmd-label">Java Address</span>
+                    <input id="ps-inv-java" class="input mono" type="text" placeholder="play.example.com" autocomplete="off">
+                  </label>
+                  <label class="field-group">
+                    <span class="cmd-label">Bedrock Address</span>
+                    <input id="ps-inv-bedrock" class="input mono" type="text" placeholder="play.example.com" autocomplete="off">
+                  </label>
+                  <label class="field-group">
+                    <span class="cmd-label">Bedrock Port / Optional Xbox Gamertag</span>
+                    <div class="ps-split-inputs">
+                      <input id="ps-inv-port" class="input mono ps-port-input" type="number" min="1" max="65535" value="19132" aria-label="Bedrock port">
+                      <input id="ps-inv-xbox" class="input" type="text" placeholder="AltXboxTag" autocomplete="off">
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions">
+                  <button id="ps-invite-btn" class="btn btn-primary" type="submit">Generate Friend Invite</button>
+                </div>
+              </form>
+              <div id="ps-invite-results" class="ps-callout hidden">
+                <div class="cmd-label">Shareable Invite Message</div>
+                <textarea id="ps-invite-text" class="textarea mono ps-invite-area" rows="4" readonly></textarea>
+                <div id="ps-invite-uri-wrap" class="ps-uri-wrap hidden">
+                  <div class="cmd-label">1-Tap Bedrock URI (iOS / Android / Windows)</div>
+                  <div class="cmd-block">
+                    <code id="ps-invite-uri" class="mono">—</code>
+                    <button id="ps-invite-copy-uri-btn" class="btn btn-compact btn-secondary" type="button">Copy URI</button>
+                  </div>
+                </div>
+                <div class="row-actions ps-invite-actions">
+                  <button id="ps-invite-copy-text-btn" class="btn btn-compact btn-secondary" type="button">Copy Invite Message</button>
+                  <button id="ps-invite-download-btn" class="btn btn-compact btn-primary" type="button">Download invite.html</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="panel">
             <div class="panel-header">
               <span class="section-title">playit.gg Agent</span>

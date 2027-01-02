@@ -1041,7 +1041,115 @@
       });
     }).catch(function (err) {
       showNotice("Failed to load tunnel info: " + err.message, "error");
+    }).then(function () {
+      return loadPublicShare();
     });
+  }
+
+  function renderPublicShare(ps) {
+    if (!ps) { return; }
+    state.publicShare = ps;
+    var playit = ps.playit || {};
+    var geyser = ps.geyser || {};
+    var mcxbox = ps.mcxbox || {};
+    var audit = ps.security_audit || {};
+
+    var pBadge = el("ps-playit-badge");
+    if (playit.running) {
+      pBadge.className = "badge badge-ok";
+      pBadge.textContent = "Running" + (playit.pid ? " (pid " + playit.pid + ")" : "");
+    } else if (playit.installed) {
+      pBadge.className = "badge badge-warn";
+      pBadge.textContent = "Installed (Stopped)";
+    } else {
+      pBadge.className = "badge badge-subtle";
+      pBadge.textContent = "Not Installed";
+    }
+    el("ps-playit-start-btn").disabled = Boolean(playit.running);
+    el("ps-playit-stop-btn").disabled = !Boolean(playit.running);
+
+    var claimRow = el("ps-claim-row");
+    if (playit.claim_url) {
+      claimRow.classList.remove("hidden");
+      el("ps-claim-url").textContent = playit.claim_url;
+    } else {
+      claimRow.classList.add("hidden");
+    }
+
+    var detBox = el("ps-detected-tunnels");
+    var detList = el("ps-detected-list");
+    var tunnels = playit.tunnels || [];
+    if (tunnels.length > 0) {
+      detBox.classList.remove("hidden");
+      detList.textContent = tunnels.join("  |  ");
+      if (!el("ps-udp-endpoint").value.trim()) {
+        var udpCand = tunnels.find(function (t) { return String(t).indexOf(":") !== -1; });
+        if (udpCand) { el("ps-udp-endpoint").value = udpCand; }
+      }
+    } else {
+      detBox.classList.add("hidden");
+    }
+
+    var mBadge = el("ps-mcxbox-badge");
+    if (mcxbox.authenticated) {
+      mBadge.className = "badge badge-ok";
+      mBadge.textContent = "Linked & Live";
+    } else if (mcxbox.installed) {
+      mBadge.className = "badge badge-warn";
+      mBadge.textContent = mcxbox.device_code ? "Waiting for Sign-In" : "Installed (Restart Needed)";
+    } else {
+      mBadge.className = "badge badge-subtle";
+      mBadge.textContent = "Not Installed";
+    }
+
+    var codeRow = el("ps-mcxbox-code-row");
+    if (mcxbox.device_code && mcxbox.device_url) {
+      codeRow.classList.remove("hidden");
+      el("ps-mcxbox-code").textContent = mcxbox.device_code;
+      state.mcxboxDeviceUrl = mcxbox.device_url;
+    } else {
+      codeRow.classList.add("hidden");
+    }
+
+    var gBadge = el("ps-geyser-badge");
+    if (!geyser.exists) {
+      gBadge.className = "badge badge-subtle";
+      gBadge.textContent = "No Geyser Config";
+    } else if (geyser.ip_leak_risk) {
+      gBadge.className = "badge badge-warn";
+      gBadge.textContent = "STUN Leak Active";
+    } else if (geyser.signaling_mode === "nxs") {
+      gBadge.className = "badge badge-ok";
+      gBadge.textContent = "Warden NXS Protected";
+    } else {
+      gBadge.className = "badge badge-subtle";
+      gBadge.textContent = "Mode: " + (geyser.signaling_mode || "default");
+    }
+
+    var wardenRow = el("ps-warden-row");
+    var wardenUrl = geyser.operator_link || ps.warden_panel_url || "";
+    if (wardenUrl && (geyser.operator_link || geyser.signaling_mode === "nxs")) {
+      wardenRow.classList.remove("hidden");
+      el("ps-warden-url").textContent = wardenUrl;
+      state.wardenUrl = wardenUrl;
+    } else {
+      wardenRow.classList.add("hidden");
+    }
+
+    var sBadge = el("ps-security-badge");
+    var score = Number(audit.score || 0);
+    var maxScore = Number(audit.max_score || 6);
+    if (audit.safe) {
+      sBadge.className = "badge badge-ok";
+      sBadge.textContent = score + " / " + maxScore + " Safe";
+    } else {
+      sBadge.className = "badge badge-warn";
+      sBadge.textContent = score + " / " + maxScore + " Hardening Needed";
+    }
+  }
+
+  function loadPublicShare() {
+    return apiGet("/api/tunnel/public-share").then(renderPublicShare).catch(function () {});
   }
 
   var VISUAL_TOURS = [
@@ -1054,6 +1162,18 @@
         { view: "hardware", selector: "#hw-probe-btn", label: "Run Probe", title: "Run Hardware Probe", desc: "Click to run the 4K fsync disk test and single-thread CPU micro-bench." },
         { view: "hardware", selector: "#hw-apply-btn", label: "Apply Config", title: "Apply Recommended Settings", desc: "Writes safe view-distance, simulation-distance, and max-players into server.properties." },
         { view: "overview", selector: "#btn-start", label: "Start Server", title: "Start Your Server", desc: "Launch the server with auto-sized G1GC heap flags and monitor live console output." }
+      ]
+    },
+    {
+      id: "zero-install-public",
+      title: "1-Click Zero-Install Public Setup",
+      summary: "Install playit.gg, add MCXboxBroadcast, protect Geyser, and share a 1-tap invite.",
+      steps: [
+        { view: "tunnel", selector: "#ps-playit-start-btn", label: "Install & Start", title: "Start Hidden-IP Relay", desc: "Installs portable playit.gg and starts it silently so your home IP stays hidden." },
+        { view: "tunnel", selector: "#ps-mcxbox-install-btn", label: "Friends Addon", title: "Install MCXboxBroadcast", desc: "Adds the official Geyser extension so console and mobile friends join from the Friends tab." },
+        { view: "tunnel", selector: "#ps-geyser-apply-btn", label: "Protect Geyser", title: "Enable Warden NXS", desc: "Turns off STUN discovery and points Bedrock signaling at your playit UDP tunnel." },
+        { view: "tunnel", selector: "#ps-harden-btn", label: "Harden 6/6", title: "Enforce Security Hardening", desc: "Locks online-mode, whitelist, hide-online-players, and disables RCON/query." },
+        { view: "tunnel", selector: "#ps-invite-btn", label: "Friend Invite", title: "Generate 1-Tap Invite", desc: "Creates a copyable invite message, minecraft:// URI, and offline invite.html card." }
       ]
     },
     {
@@ -1767,6 +1887,162 @@
     });
   });
 
+  // 1-Click Zero-Install Public Setup handlers
+  el("ps-playit-start-btn").addEventListener("click", function () {
+    var btn = el("ps-playit-start-btn");
+    btn.disabled = true;
+    showNotice("Installing and starting playit.gg agent...", "");
+    apiPost("/api/tunnel/playit/start", { auto_install: true }).then(function (data) {
+      renderPublicShare(data.public_share);
+      showNotice("playit.gg started. Waiting for claim link...", "ok");
+      window.setTimeout(loadPublicShare, 2500);
+      window.setTimeout(loadPublicShare, 5500);
+    }).catch(function (err) {
+      btn.disabled = false;
+      showNotice(err.message, "error");
+    });
+  });
+
+  el("ps-playit-stop-btn").addEventListener("click", function () {
+    var btn = el("ps-playit-stop-btn");
+    btn.disabled = true;
+    apiPost("/api/tunnel/playit/stop", {}).then(function (data) {
+      renderPublicShare(data.public_share);
+      showNotice("playit.gg stopped.", "");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    });
+  });
+
+  el("ps-claim-copy-btn").addEventListener("click", function () {
+    copyDnsValue(el("ps-claim-url").textContent || "", el("ps-claim-copy-btn"), "Copy", "Copied playit.gg claim link.");
+  });
+  el("ps-claim-open-btn").addEventListener("click", function () {
+    var u = el("ps-claim-url").textContent || "";
+    if (u && u !== "—") {
+      window.open(u, "_blank", "noopener,noreferrer");
+    }
+  });
+
+  el("ps-mcxbox-install-btn").addEventListener("click", function () {
+    var btn = el("ps-mcxbox-install-btn");
+    btn.disabled = true;
+    showNotice("Downloading SHA-512 verified MCXboxBroadcast...", "");
+    apiPost("/api/tunnel/mcxbox/install", {}).then(function (data) {
+      renderPublicShare(data.public_share);
+      var fn = (data.result && data.result.filename) || "MCXboxBroadcastExtension.jar";
+      showNotice("Installed " + fn + ". Restart the server once to get the Microsoft link code.", "ok");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    }).finally(function () {
+      btn.disabled = false;
+    });
+  });
+
+  el("ps-mcxbox-copy-btn").addEventListener("click", function () {
+    copyDnsValue(el("ps-mcxbox-code").textContent || "", el("ps-mcxbox-copy-btn"), "Copy Code", "Copied Microsoft device code.");
+  });
+  el("ps-mcxbox-open-btn").addEventListener("click", function () {
+    if (state.mcxboxDeviceUrl) {
+      window.open(state.mcxboxDeviceUrl, "_blank", "noopener,noreferrer");
+    }
+  });
+
+  el("ps-geyser-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var endpoint = el("ps-udp-endpoint").value.trim();
+    var wrPort = Number(el("ps-webrtc-port").value || 19133);
+    if (!endpoint) {
+      showNotice("Enter your playit.gg UDP host:port first.", "warn");
+      return;
+    }
+    var btn = el("ps-geyser-apply-btn");
+    btn.disabled = true;
+    apiPost("/api/tunnel/geyser-nxs", {
+      playit_udp_endpoint: endpoint,
+      webrtc_port: wrPort
+    }).then(function (data) {
+      renderPublicShare(data.public_share);
+      showNotice("Geyser updated for Warden NXS + hidden IP. Restart server once to apply.", "ok");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    }).finally(function () {
+      btn.disabled = false;
+    });
+  });
+
+  el("ps-warden-copy-btn").addEventListener("click", function () {
+    copyDnsValue(el("ps-warden-url").textContent || "", el("ps-warden-copy-btn"), "Copy", "Copied Warden link.");
+  });
+  el("ps-warden-open-btn").addEventListener("click", function () {
+    if (state.wardenUrl) {
+      window.open(state.wardenUrl, "_blank", "noopener,noreferrer");
+    }
+  });
+
+  el("ps-harden-btn").addEventListener("click", function () {
+    var btn = el("ps-harden-btn");
+    btn.disabled = true;
+    apiPost("/api/tunnel/harden", {}).then(function (data) {
+      renderPublicShare(data.public_share);
+      var a = data.security_audit || {};
+      showNotice("Security hardening enforced (" + a.score + "/" + a.max_score + ").", "ok");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    }).finally(function () {
+      btn.disabled = false;
+    });
+  });
+
+  el("ps-invite-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var btn = el("ps-invite-btn");
+    btn.disabled = true;
+    apiPost("/api/tunnel/invite", {
+      server_name: el("ps-inv-name").value.trim() || "Minecraft Server",
+      java_address: el("ps-inv-java").value.trim(),
+      bedrock_address: el("ps-inv-bedrock").value.trim(),
+      bedrock_port: Number(el("ps-inv-port").value || 19132),
+      xbox_gamertag: el("ps-inv-xbox").value.trim()
+    }).then(function (inv) {
+      state.lastInvite = inv;
+      el("ps-invite-results").classList.remove("hidden");
+      el("ps-invite-text").value = inv.copy_text || "";
+      if (inv.bedrock_uri) {
+        el("ps-invite-uri-wrap").classList.remove("hidden");
+        el("ps-invite-uri").textContent = inv.bedrock_uri;
+      } else {
+        el("ps-invite-uri-wrap").classList.add("hidden");
+      }
+      showNotice("Friend invite generated.", "ok");
+    }).catch(function (err) {
+      showNotice(err.message, "error");
+    }).finally(function () {
+      btn.disabled = false;
+    });
+  });
+
+  el("ps-invite-copy-text-btn").addEventListener("click", function () {
+    copyDnsValue(el("ps-invite-text").value || "", el("ps-invite-copy-text-btn"), "Copy Invite Message", "Copied invite message.");
+  });
+  el("ps-invite-copy-uri-btn").addEventListener("click", function () {
+    copyDnsValue(el("ps-invite-uri").textContent || "", el("ps-invite-copy-uri-btn"), "Copy URI", "Copied 1-tap Bedrock URI.");
+  });
+  el("ps-invite-download-btn").addEventListener("click", function () {
+    var inv = state.lastInvite;
+    if (!inv || !inv.invite_html) { return; }
+    var blob = new Blob([inv.invite_html], { type: "text/html;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "invite.html";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    showNotice("Downloaded invite.html.", "ok");
+  });
+
   // Tunnel copy
   el("tunnel-copy").addEventListener("click", function () {
     var cmd = el("tunnel-cmd").textContent || "";
@@ -1992,6 +2268,8 @@
       loadOverview();
     } else if (state.activeView === "console") {
       pollConsole();
+    } else if (state.activeView === "tunnel" && state.publicShare && state.publicShare.playit && state.publicShare.playit.running) {
+      loadPublicShare();
     }
   }, 2000);
 })();
