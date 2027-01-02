@@ -225,6 +225,40 @@ class TestWakeBridgeStateMachine(unittest.TestCase):
         self.assertEqual(rc, 0)
         ws_cls.assert_not_called()
 
+    def test_maintenance_lock_blocks_wake_and_sends_custom_reason(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = Path(tmp) / "maintenance.lock"
+            wb.set_maintenance_lock(lock_path, True, reason="Updating plugins — back soon!")
+            locked, reason = wb.read_maintenance_lock(lock_path)
+            self.assertTrue(locked)
+            self.assertEqual(reason, "Updating plugins — back soon!")
+
+            sent = []
+            closed = []
+            woke = []
+            bridge = wb.WakeBridge(
+                self._creds(),
+                on_wake=lambda _p: (woke.append(True) or True),
+                maintenance_lock_path=lock_path,
+                log=lambda _msg: None,
+            )
+            raw = wb.encode_watch_response_session("m1", player_name="Alex", protocol=1)
+            did_wake = bridge.handle_watch_response(raw, sent.append, lambda: closed.append(True))
+            self.assertFalse(did_wake)
+            self.assertEqual(closed, [])
+            self.assertEqual(woke, [])
+            self.assertEqual(len(sent), 1)
+            self.assertIn(b"Updating plugins", sent[0])
+
+            # Unlocking allows normal wake again
+            wb.set_maintenance_lock(lock_path, False)
+            locked2, _ = wb.read_maintenance_lock(lock_path)
+            self.assertFalse(locked2)
+            did_wake2 = bridge.handle_watch_response(raw, sent.append, lambda: closed.append(True))
+            self.assertTrue(did_wake2)
+            self.assertEqual(len(closed), 1)
+            self.assertEqual(len(woke), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

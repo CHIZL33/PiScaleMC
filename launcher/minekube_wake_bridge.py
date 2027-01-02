@@ -53,6 +53,8 @@ DEFAULT_WAKE_COOLDOWN = 90.0
 DEFAULT_RECONNECT_BASE = 5.0
 DEFAULT_RECONNECT_MAX = 60.0
 DEFAULT_WAKE_MESSAGE = "Server is waking up! Please rejoin in ~30 seconds."
+DEFAULT_MAINTENANCE_MESSAGE = "Server is under maintenance right now. Please try again later!"
+MAINTENANCE_LOCK_FILENAME = "maintenance.lock"
 
 GRPC_CODE_UNAVAILABLE = 14
 
@@ -566,6 +568,57 @@ def load_remote_pin(pin_file: Path, *, env: Optional[Dict[str, str]] = None) -> 
     return ""
 
 
+def default_maintenance_lock_path(server_dir: Path) -> Path:
+    return Path(server_dir) / "plugins" / "PiScaleMC" / MAINTENANCE_LOCK_FILENAME
+
+
+def read_maintenance_lock(lock_path: Path) -> Tuple[bool, str]:
+    """Return ``(locked, reason)`` for the maintenance lock file."""
+    if not lock_path.is_file():
+        return False, ""
+    reason = DEFAULT_MAINTENANCE_MESSAGE
+    try:
+        raw = lock_path.read_text(encoding="utf-8").strip()
+        if raw:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                if data.get("locked") is False:
+                    return False, ""
+                custom = str(data.get("reason") or "").strip()
+                if custom:
+                    reason = custom[:200]
+    except (OSError, json.JSONDecodeError):
+        # If the lock file exists but is plain text or unreadable, fail closed (locked).
+        pass
+    return True, reason
+
+
+def set_maintenance_lock(
+    lock_path: Path,
+    locked: bool,
+    reason: str = DEFAULT_MAINTENANCE_MESSAGE,
+) -> Dict[str, object]:
+    """Atomically enable or disable the maintenance wake lock."""
+    if not locked:
+        try:
+            lock_path.unlink()
+        except FileNotFoundError:
+            pass
+        return {"locked": False, "lock_path": str(lock_path), "reason": ""}
+
+    clean_reason = str(reason or "").strip()[:200] or DEFAULT_MAINTENANCE_MESSAGE
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "locked": True,
+        "reason": clean_reason,
+        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    tmp_path = lock_path.with_suffix(".lock.tmp")
+    tmp_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+    tmp_path.replace(lock_path)
+    return {"locked": True, "lock_path": str(lock_path), "reason": clean_reason}
+
+
 # ---------------------------------------------------------------------------
 # Phone Remote HTTP helpers (local loopback wake callback)
 # ---------------------------------------------------------------------------
@@ -647,6 +700,7 @@ class WakeBridge:
         ping_interval_seconds: float = DEFAULT_PING_INTERVAL,
         poll_interval_seconds: float = DEFAULT_POLL_INTERVAL,
         wake_message: str = DEFAULT_WAKE_MESSAGE,
+        maintenance_lock_path: Optional[Path] = None,
         dry_run: bool = False,
         log: Callable[[str], None] = print,
         clock: Callable[[], float] = time.monotonic,
@@ -660,6 +714,7 @@ class WakeBridge:
         self.ping_interval_seconds = max(5.0, float(ping_interval_seconds))
         self.poll_interval_seconds = max(1.0, float(poll_interval_seconds))
         self.wake_message = wake_message
+        self.maintenance_lock_path = maintenance_lock_path
         self.dry_run = dry_run
         self._log = log
         self._clock = clock
@@ -697,6 +752,25 @@ class WakeBridge:
         proposal = msg.session
         if not proposal.session_id:
             return False
+
+        # Respect maintenance lock: reject with maintenance message and do NOT wake.
+        if self.maintenance_lock_path is not None:
+            locked, lock_reason = read_maintenance_lock(self.maintenance_lock_path)
+            if locked:
+                rejection = encode_session_rejection(
+                    proposal.session_id,
+                    code=GRPC_CODE_UNAVAILABLE,
+                    message=lock_reason or DEFAULT_MAINTENANCE_MESSAGE,
+                )
+                try:
+                    ws_send_binary(rejection)
+                except OSError:
+                    pass
+                who = proposal.player_name or "unknown player"
+                self._log(
+                    f"[wake-bridge] Maintenance lock active — blocked wake from {who} ({proposal.protocol})."
+                )
+                return False
 
         # Send a polite rejection right away so the client gets an immediate message.
         rejection = encode_session_rejection(
@@ -866,12 +940,62 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Exit after the first wake event.",
     )
+    parser.add_argument(
+        "--lock-file",
+        type=Path,
+        default=None,
+        help="Path to maintenance.lock (defaults to <server-dir>/plugins/PiScaleMC/maintenance.lock).",
+    )
+    parser.add_argument(
+        "--lock",
+        action="store_true",
+        help="Enable maintenance lock (blocks auto-wake) and exit.",
+    )
+    parser.add_argument(
+        "--unlock",
+        action="store_true",
+        help="Disable maintenance lock (re-enables auto-wake) and exit.",
+    )
+    parser.add_argument(
+        "--lock-status",
+        action="store_true",
+        help="Print maintenance lock status and exit.",
+    )
+    parser.add_argument(
+        "--reason",
+        default=DEFAULT_MAINTENANCE_MESSAGE,
+        help="Optional player-facing message shown while maintenance lock is enabled.",
+    )
     return parser
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_arg_parser().parse_args(argv)
     server_dir: Path = args.server_dir
+    lock_file: Path = (
+        args.lock_file
+        if args.lock_file is not None
+        else default_maintenance_lock_path(server_dir)
+    )
+    if args.lock and args.unlock:
+        print("[wake-bridge] Cannot pass both --lock and --unlock.", file=sys.stderr)
+        return 2
+    if args.lock:
+        res = set_maintenance_lock(lock_file, True, reason=args.reason)
+        print(f"[wake-bridge] Maintenance lock ENABLED ({res['lock_path']}): {res['reason']}")
+        return 0
+    if args.unlock:
+        res = set_maintenance_lock(lock_file, False)
+        print(f"[wake-bridge] Maintenance lock DISABLED ({res['lock_path']}).")
+        return 0
+    if args.lock_status:
+        locked, reason = read_maintenance_lock(lock_file)
+        if locked:
+            print(f"[wake-bridge] Maintenance lock is ON ({lock_file}): {reason}")
+        else:
+            print(f"[wake-bridge] Maintenance lock is OFF ({lock_file}).")
+        return 0
+
     pin_file: Path = (
         args.pin_file
         if args.pin_file is not None
@@ -896,6 +1020,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         on_wake=wake_cb,
         wake_cooldown_seconds=args.cooldown,
         poll_interval_seconds=args.poll_interval,
+        maintenance_lock_path=lock_file,
         dry_run=args.dry_run,
     )
 
