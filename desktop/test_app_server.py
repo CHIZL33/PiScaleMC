@@ -651,6 +651,85 @@ class TestDesktopAppServer(unittest.TestCase):
             self.assertEqual(s_err, 400)
             self.assertIn("Bad domain", json.loads(b_err)["error"])
 
+    def test_read_telemetry_normalizes_plugin_aliases(self) -> None:
+        t_path = self.server_dir / "plugins" / "PiScaleMC" / "telemetry.json"
+        t_path.parent.mkdir(parents=True, exist_ok=True)
+        t_path.write_text(
+            json.dumps({
+                "tps": 20.0,
+                "online_players": 3,
+                "active_profile": "vanilla-faithful",
+                "jvm_mb": {"used": 1674, "total": 11264, "max": 11264},
+            }),
+            encoding="utf-8",
+        )
+        loaded = app_server.read_telemetry(t_path)
+        self.assertIsNotNone(loaded)
+        assert loaded is not None
+        self.assertEqual(loaded["players_online"], 3)
+        self.assertEqual(loaded["memory_used_mb"], 1674)
+        self.assertEqual(loaded["memory_max_mb"], 11264)
+        self.assertEqual(loaded["online_players"], 3)
+
+    def test_tail_latest_log_handles_initial_incremental_and_rotation(self) -> None:
+        log_path = self.server_dir / "logs" / "latest.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(
+            "\n".join([
+                "[17:04:19 INFO]: Booting Paper 1.21.4",
+                "[17:04:20 WARN]: Something minor",
+                "\x1b[31m[17:04:21 ERROR]: Sample error\x1b[0m",
+                "[17:04:47 INFO]: Done (28.817s)!",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        # Initial read
+        entries, last_seq, reset = app_server._tail_latest_log(self.server_dir, 0)
+        self.assertFalse(reset)
+        self.assertEqual(last_seq, 4)
+        self.assertEqual(len(entries), 4)
+        self.assertEqual(entries[0]["ts"], "17:04:19")
+        self.assertEqual(entries[0]["stream"], "stdout")
+        self.assertEqual(entries[1]["stream"], "stderr")
+        self.assertNotIn("\x1b[", entries[2]["line"])
+        self.assertEqual(entries[2]["stream"], "stderr")
+
+        # Incremental read
+        entries2, last_seq2, reset2 = app_server._tail_latest_log(self.server_dir, 2)
+        self.assertFalse(reset2)
+        self.assertEqual(last_seq2, 4)
+        self.assertEqual([e["seq"] for e in entries2], [3, 4])
+
+        # Rotation (since > total)
+        log_path.write_text("[17:05:00 INFO]: Fresh log\n", encoding="utf-8")
+        entries3, last_seq3, reset3 = app_server._tail_latest_log(self.server_dir, 4)
+        self.assertTrue(reset3)
+        self.assertEqual(last_seq3, 1)
+        self.assertEqual(len(entries3), 1)
+        self.assertEqual(entries3[0]["seq"], 1)
+
+    def test_console_endpoint_tails_log_when_managed_by_phone_remote(self) -> None:
+        from unittest import mock
+
+        log_path = self.server_dir / "logs" / "latest.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text("[17:04:47 INFO]: Done (28.817s)!\n", encoding="utf-8")
+
+        fake_remote_status = {
+            "running": True,
+            "mode": "server",
+            "pid": 81960,
+            "managed_by": "phone-remote",
+        }
+        with mock.patch.object(self.state, "get_process_status", return_value=fake_remote_status):
+            s, _, body = _http_request(f"{self.base_url}/api/console?since=0")
+        self.assertEqual(s, 200)
+        payload = json.loads(body)
+        self.assertFalse(payload["reset"])
+        self.assertEqual(payload["last_seq"], 1)
+        self.assertEqual(payload["lines"][0]["line"], "[17:04:47 INFO]: Done (28.817s)!")
+        self.assertEqual(payload["process"]["pid"], 81960)
+
 
 if __name__ == "__main__":
     unittest.main()

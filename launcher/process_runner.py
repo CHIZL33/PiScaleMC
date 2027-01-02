@@ -107,6 +107,8 @@ def _read_players_online(telemetry_path: Path) -> Optional[int]:
     if not isinstance(loaded, dict):
         return None
     val = loaded.get("players_online")
+    if val is None:
+        val = loaded.get("online_players")
     if isinstance(val, bool):
         return None
     if isinstance(val, (int, float)):

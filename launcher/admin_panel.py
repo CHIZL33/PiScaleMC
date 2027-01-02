@@ -570,12 +570,21 @@ def normalize_telemetry(raw: Dict[str, Any]) -> Dict[str, Any]:
     if ram_pct is None and isinstance(raw.get("memory_used_mb"), (int, float)) and isinstance(raw.get("memory_max_mb"), (int, float)):
         if raw["memory_max_mb"] > 0:
             ram_pct = round(100.0 * float(raw["memory_used_mb"]) / float(raw["memory_max_mb"]), 1)
+    if ram_pct is None and isinstance(raw.get("jvm_mb"), dict):
+        jvm_used = raw["jvm_mb"].get("used")
+        jvm_max = raw["jvm_mb"].get("max") or raw["jvm_mb"].get("total")
+        if isinstance(jvm_used, (int, float)) and isinstance(jvm_max, (int, float)) and jvm_max > 0:
+            ram_pct = round(100.0 * float(jvm_used) / float(jvm_max), 1)
+    if ram_pct is None and isinstance(raw.get("memory_kb"), dict):
+        kb_pct = raw["memory_kb"].get("used_percent")
+        if isinstance(kb_pct, (int, float)):
+            ram_pct = round(float(kb_pct), 1)
 
     return {
         "tps": raw.get("tps"),
         "temp_c": raw.get("temp_c", raw.get("cpu_temp_c")),
         "ram_pct": ram_pct,
-        "profile": raw.get("profile"),
+        "profile": raw.get("profile", raw.get("active_profile")),
         "governor": raw.get("governor", raw.get("governor_state")),
         "culprit_count": culprit_count,
     }
@@ -935,6 +944,17 @@ def make_handler(state: AdminPanelState) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                     return
                 self._send_json(HTTPStatus.OK, {"ok": True, "message": msg, "process": proc})
+                return
+            if path == "/api/command":
+                body = self._read_json_body()
+                if body is None:
+                    return
+                try:
+                    sent = state.procs.send_command(str(body.get("command", "")))
+                except (ValueError, RuntimeError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, {"ok": True, "sent": sent})
                 return
             if path == "/api/properties":
                 body = self._read_json_body()

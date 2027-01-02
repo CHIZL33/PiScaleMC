@@ -267,14 +267,39 @@
     renderTpsSparkline();
     el("ov-tps").textContent = (liveTelemetry && liveTelemetry.tps !== undefined && liveTelemetry.tps !== null) ? String(liveTelemetry.tps) : "—";
 
-    if (liveTelemetry && liveTelemetry.memory_used_mb !== undefined && liveTelemetry.memory_max_mb) {
-      el("ov-ram").textContent = Math.round(liveTelemetry.memory_used_mb) + " / " + Math.round(liveTelemetry.memory_max_mb) + " MB";
+    var memUsed = null;
+    var memMax = null;
+    if (liveTelemetry) {
+      if (liveTelemetry.memory_used_mb !== undefined && liveTelemetry.memory_used_mb !== null) {
+        memUsed = Number(liveTelemetry.memory_used_mb);
+      } else if (liveTelemetry.jvm_mb && liveTelemetry.jvm_mb.used !== undefined && liveTelemetry.jvm_mb.used !== null) {
+        memUsed = Number(liveTelemetry.jvm_mb.used);
+      }
+      if (liveTelemetry.memory_max_mb !== undefined && liveTelemetry.memory_max_mb !== null) {
+        memMax = Number(liveTelemetry.memory_max_mb);
+      } else if (liveTelemetry.jvm_mb) {
+        var jvmMax = liveTelemetry.jvm_mb.max || liveTelemetry.jvm_mb.total;
+        if (jvmMax !== undefined && jvmMax !== null) {
+          memMax = Number(jvmMax);
+        }
+      }
+    }
+    if (memUsed !== null && memMax !== null && isFinite(memUsed) && isFinite(memMax) && memMax > 0) {
+      el("ov-ram").textContent = Math.round(memUsed) + " / " + Math.round(memMax) + " MB";
     } else {
       el("ov-ram").textContent = "—";
     }
 
-    if (liveTelemetry && liveTelemetry.players_online !== undefined && liveTelemetry.players_online !== null) {
-      el("ov-players").textContent = String(liveTelemetry.players_online);
+    var playersVal = null;
+    if (liveTelemetry) {
+      if (liveTelemetry.players_online !== undefined && liveTelemetry.players_online !== null) {
+        playersVal = liveTelemetry.players_online;
+      } else if (liveTelemetry.online_players !== undefined && liveTelemetry.online_players !== null) {
+        playersVal = liveTelemetry.online_players;
+      }
+    }
+    if (playersVal !== null) {
+      el("ov-players").textContent = String(playersVal);
     } else {
       el("ov-players").textContent = "—";
     }
@@ -316,8 +341,23 @@
     return apiGet("/api/console?since=" + state.consoleSeq).then(function (data) {
       updateProcessChrome(data.process);
       var log = el("console-log");
+      if (data.reset) {
+        clearNode(log);
+        state.consoleSeq = 0;
+      }
       var lines = data.lines || [];
       if (lines.length === 0) {
+        var emptyOnly = log.querySelector(".log-empty");
+        if (emptyOnly) {
+          var proc = data.process || {};
+          if (proc.running && proc.mode === "server") {
+            emptyOnly.textContent = "Server is running — waiting for console output...";
+          } else if (proc.running && proc.mode === "sleep-proxy") {
+            emptyOnly.textContent = "Sleep proxy active — waiting for a player to join...";
+          } else {
+            emptyOnly.textContent = "Not running";
+          }
+        }
         return;
       }
       var empty = log.querySelector(".log-empty");

@@ -379,6 +379,65 @@ class TestAdminPanel(unittest.TestCase):
         finally:
             pm.shutdown(timeout=1.0)
 
+    def test_read_players_online_supports_plugin_alias(self) -> None:
+        import process_runner as pr
+
+        telemetry_path = self.server_dir / "plugins" / "PiScaleMC" / "telemetry.json"
+        telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+        telemetry_path.write_text(json.dumps({"tps": 20.0, "online_players": 0}), encoding="utf-8")
+        self.assertEqual(pr._read_players_online(telemetry_path), 0)
+
+        telemetry_path.write_text(json.dumps({"tps": 20.0, "online_players": 4}), encoding="utf-8")
+        self.assertEqual(pr._read_players_online(telemetry_path), 4)
+
+    def test_normalize_telemetry_supports_jvm_mb_and_active_profile(self) -> None:
+        out = ap.normalize_telemetry({
+            "tps": 20.0,
+            "active_profile": "vanilla-faithful",
+            "governor_state": "OPTIMAL",
+            "jvm_mb": {"used": 1674, "total": 11264, "max": 11264},
+        })
+        self.assertEqual(out["profile"], "vanilla-faithful")
+        self.assertEqual(out["governor"], "OPTIMAL")
+        self.assertAlmostEqual(out["ram_pct"], 14.9, places=1)
+
+        out_kb = ap.normalize_telemetry({
+            "tps": 19.8,
+            "memory_kb": {"used_percent": 22.34},
+        })
+        self.assertAlmostEqual(out_kb["ram_pct"], 22.3, places=1)
+
+    def test_api_command_auth_and_idle_rejection(self) -> None:
+        import unittest.mock as mock
+
+        s_unauth, _, _ = _http_request(
+            f"{self.base_url}/api/command",
+            method="POST",
+            body={"command": "list"},
+        )
+        self.assertEqual(s_unauth, 401)
+
+        headers = {"X-PiScale-PIN": self.pin}
+        s_idle, _, b_idle = _http_request(
+            f"{self.base_url}/api/command",
+            method="POST",
+            headers=headers,
+            body={"command": "list"},
+        )
+        self.assertEqual(s_idle, 400)
+        self.assertIn("error", json.loads(b_idle))
+
+        with mock.patch.object(self.state.procs, "send_command", return_value="whitelist on") as m_cmd:
+            s_ok, _, b_ok = _http_request(
+                f"{self.base_url}/api/command",
+                method="POST",
+                headers=headers,
+                body={"command": "whitelist on"},
+            )
+        self.assertEqual(s_ok, 200)
+        self.assertEqual(json.loads(b_ok), {"ok": True, "sent": "whitelist on"})
+        m_cmd.assert_called_once_with("whitelist on")
+
 
 if __name__ == "__main__":
     unittest.main()

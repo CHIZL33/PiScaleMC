@@ -19,6 +19,7 @@ import binascii
 import hmac
 import ipaddress
 import json
+import re
 import secrets
 import subprocess
 import sys
@@ -143,12 +144,73 @@ def validate_setting_value(key: str, raw_value: Any) -> str:
     return val
 
 
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
+LOG_TS_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})[^\]]*\]")
+
+
+def _tail_latest_log(
+    server_dir: Path,
+    since: int,
+    max_lines: int = 200,
+) -> Tuple[List[Dict[str, Any]], int, bool]:
+    """Tail logs/latest.log for processes managed outside Desktop App."""
+    log_path = server_dir / "logs" / "latest.log"
+    if not log_path.is_file():
+        return [], 0, False
+    try:
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return [], 0, False
+    if not text:
+        return [], 0, False
+    raw_lines = text.splitlines()
+    total = len(raw_lines)
+    if total == 0:
+        return [], 0, False
+    if since > total:
+        reset = True
+        start_idx = max(0, total - max_lines)
+    elif since <= 0:
+        reset = False
+        start_idx = max(0, total - max_lines)
+    else:
+        reset = False
+        start_idx = max(since, total - max_lines)
+    entries: List[Dict[str, Any]] = []
+    for idx in range(start_idx, total):
+        clean_line = ANSI_ESCAPE_RE.sub("", raw_lines[idx])
+        m = LOG_TS_RE.match(clean_line)
+        ts = m.group(1) if m else ""
+        stream = "stderr" if ("ERROR]" in clean_line or "WARN]" in clean_line) else "stdout"
+        entries.append({
+            "seq": idx + 1,
+            "ts": ts,
+            "stream": stream,
+            "line": clean_line,
+        })
+    return entries, total, reset
+
+
 def read_telemetry(telemetry_path: Path) -> Optional[Dict[str, Any]]:
     if not telemetry_path.is_file():
         return None
     try:
         loaded = json.loads(telemetry_path.read_text(encoding="utf-8", errors="replace"))
-        return loaded if isinstance(loaded, dict) else None
+        if not isinstance(loaded, dict):
+            return None
+        if "players_online" not in loaded and "online_players" in loaded:
+            loaded["players_online"] = loaded["online_players"]
+        jvm_mb = loaded.get("jvm_mb")
+        if isinstance(jvm_mb, dict):
+            if loaded.get("memory_used_mb") is None and jvm_mb.get("used") is not None:
+                loaded["memory_used_mb"] = jvm_mb.get("used")
+            if loaded.get("memory_max_mb") is None:
+                mem_max = jvm_mb.get("max")
+                if not mem_max:
+                    mem_max = jvm_mb.get("total")
+                if mem_max is not None:
+                    loaded["memory_max_mb"] = mem_max
+        return loaded
     except (OSError, json.JSONDecodeError):
         return None
 
@@ -489,11 +551,21 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 qs = parse_qs(parsed.query)
                 since_raw = (qs.get("since") or ["0"])[0]
                 since = int(since_raw) if since_raw.isdigit() else 0
-                lines, last_seq = state.procs.console.since(since)
+                proc_status = state.get_process_status()
+                reset = False
+                if (
+                    not state.procs.status().get("running")
+                    and proc_status.get("managed_by") == "phone-remote"
+                    and proc_status.get("running")
+                ):
+                    lines, last_seq, reset = _tail_latest_log(state.server_dir, since)
+                else:
+                    lines, last_seq = state.procs.console.since(since)
                 self._send_json(HTTPStatus.OK, {
                     "lines": lines,
                     "last_seq": last_seq,
-                    "process": state.get_process_status(),
+                    "reset": reset,
+                    "process": proc_status,
                 })
                 return
             if path == "/api/settings":
@@ -718,8 +790,31 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                 body = self._read_json_body()
                 if body is None:
                     return
+                cmd_text = str(body.get("command", ""))
+                if not state.procs.status().get("running"):
+                    proc_status = state.get_process_status()
+                    if proc_status.get("managed_by") == "phone-remote" and proc_status.get("running"):
+                        try:
+                            remote_resp = _call_phone_remote(
+                                state.server_dir,
+                                "POST",
+                                "/api/command",
+                                {"command": cmd_text},
+                                timeout=5.0,
+                            )
+                        except RuntimeError as exc:
+                            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                            return
+                        if isinstance(remote_resp, dict) and "sent" in remote_resp:
+                            self._send_json(HTTPStatus.OK, {"sent": remote_resp["sent"]})
+                            return
+                        self._send_json(
+                            HTTPStatus.BAD_REQUEST,
+                            {"error": "Server is managed by Phone Remote; restart Background Remote once to enable console commands from Desktop App."},
+                        )
+                        return
                 try:
-                    sent = state.procs.send_command(str(body.get("command", "")))
+                    sent = state.procs.send_command(cmd_text)
                 except (ValueError, RuntimeError) as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                     return
@@ -757,12 +852,31 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
                     {"white-list": val, "enforce-whitelist": val},
                 )
                 live_applied = False
+                wl_cmd = "whitelist on" if enabled else "whitelist off"
                 if state.procs.status().get("mode") == "server":
                     try:
-                        state.procs.send_command("whitelist on" if enabled else "whitelist off")
+                        state.procs.send_command(wl_cmd)
                         live_applied = True
                     except (ValueError, RuntimeError):
                         live_applied = False
+                else:
+                    proc_status = state.get_process_status()
+                    if (
+                        proc_status.get("managed_by") == "phone-remote"
+                        and proc_status.get("running")
+                        and proc_status.get("mode") == "server"
+                    ):
+                        try:
+                            remote_resp = _call_phone_remote(
+                                state.server_dir,
+                                "POST",
+                                "/api/command",
+                                {"command": wl_cmd},
+                                timeout=5.0,
+                            )
+                            live_applied = bool(isinstance(remote_resp, dict) and remote_resp.get("sent"))
+                        except RuntimeError:
+                            live_applied = False
                 self._send_json(HTTPStatus.OK, {
                     "whitelist_enabled": enabled,
                     "live_applied": live_applied,
